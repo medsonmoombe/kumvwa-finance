@@ -12,13 +12,13 @@
   "dependencies": {
     "@kumvwa/core": "workspace:^",
     "@prisma/client": "^6.19.3",
-    "dotenv": "^16.4.0",
-    "nodemailer": "^6.9.16"
+    "dotenv": "^16.6.1",
+    "nodemailer": "^10.6.2"
   },
   "devDependencies": {
-    "@types/node": "^22.10.0",
-    "@types/nodemailer": "^6.4.17",
+    "@types/node": "^22.20.7",
+    "@types/nodemailer": "^6.4.24",
     "prisma": "^6.19.3",
-    "typescript": "^5.7.0"
+    "typescript": "^5.9.3"
   }
 }

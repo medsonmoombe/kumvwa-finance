@@ -1,28 +1,45 @@
 import { useEffect, useRef, useState } from 'react';
 import Chart from 'chart.js/auto';
+import '../../lib/chart';
 import { FiBarChart2, FiPieChart, FiTrendingUp } from 'react-icons/fi';
 
 import { ErrorBox } from '../../components/ui';
 import {
-  BandCardSkeleton, ChartCard, ChartCardSkeleton, ChartEmpty, ListSkeleton,
-  PageHeadSkeleton, StatBandSkeleton,
-  CHART_COLORS, PageActionBar, StatBand, baseBarOpts,
+  BandCardSkeleton,
+  ChartCard,
+  ChartCardSkeleton,
+  ChartEmpty,
+  ListSkeleton,
+  PageHeadSkeleton,
+  StatBandSkeleton,
+  CHART_COLORS,
+  PageActionBar,
+  StatBand,
+  axisTitle,
+  baseBarOpts,
 } from '../../components/kit';
 import { api, apiError, downloadFile } from '../../lib/api';
 import { money } from '../../lib/format';
 
-interface Month { month: string; disbursedMinor: string; collectedMinor: string }
+interface Month {
+  month: string;
+  disbursedMinor: string;
+  collectedMinor: string;
+}
 interface Summary {
   counts: { active: number; overdue: number; cleared: number };
   outstandingMinor: string;
 }
-interface Par { buckets: Record<string, string>; par30Pct: number; totalOutstandingMinor: string }
+interface Par {
+  buckets: Record<string, string>;
+  par30Pct: number;
+  totalOutstandingMinor: string;
+}
 
 const monthsHaveData = (m: Month[]) =>
   m.some((x) => Number(x.disbursedMinor) > 0 || Number(x.collectedMinor) > 0);
 
-const bucketsHaveData = (p: Par) =>
-  Object.values(p.buckets).some((v) => Number(v) > 0);
+const bucketsHaveData = (p: Par) => Object.values(p.buckets).some((v) => Number(v) > 0);
 
 export function ReportsPage() {
   const [months, setMonths] = useState<Month[] | null>(null);
@@ -42,7 +59,11 @@ export function ReportsPage() {
       api.get<Summary>('/reports/summary'),
       api.get<Par>('/reports/par'),
     ])
-      .then(([m, s, p]) => { setMonths(m.data); setSummary(s.data); setPar(p.data); })
+      .then(([m, s, p]) => {
+        setMonths(m.data);
+        setSummary(s.data);
+        setPar(p.data);
+      })
       .catch(() => setError('Could not load reports'));
   }, []);
 
@@ -78,18 +99,22 @@ export function ReportsPage() {
           {
             label: 'Disbursed',
             data: months.map((x) => Number(x.disbursedMinor) / 100),
-            backgroundColor: CHART_COLORS.action, borderRadius: 2,
-            barPercentage: 0.55, categoryPercentage: 0.6,
+            backgroundColor: CHART_COLORS.action,
+            borderRadius: 2,
+            barPercentage: 0.55,
+            categoryPercentage: 0.6,
           },
           {
             label: 'Collected',
             data: months.map((x) => Number(x.collectedMinor) / 100),
-            backgroundColor: CHART_COLORS.positive, borderRadius: 2,
-            barPercentage: 0.55, categoryPercentage: 0.6,
+            backgroundColor: CHART_COLORS.positive,
+            borderRadius: 2,
+            barPercentage: 0.55,
+            categoryPercentage: 0.6,
           },
         ],
       },
-      options: baseBarOpts(),
+      options: baseBarOpts(true, { x: 'Month', y: 'Amount (K)' }),
     });
     return () => chart.destroy();
   }, [months, hasFlow]);
@@ -98,22 +123,30 @@ export function ReportsPage() {
   useEffect(() => {
     if (!months || !trendRef.current || !hasFlow) return;
     let acc = 0;
-    const cum = months.map((x) => { acc += Number(x.collectedMinor) / 100; return acc; });
+    const cum = months.map((x) => {
+      acc += Number(x.collectedMinor) / 100;
+      return acc;
+    });
     const chart = new Chart(trendRef.current, {
       type: 'line',
       data: {
         labels: months.map((x) => `${x.month.slice(5)}/${x.month.slice(2, 4)}`),
-        datasets: [{
-          label: 'Cumulative collected',
-          data: cum,
-          borderColor: CHART_COLORS.action,
-          backgroundColor: 'rgba(26,79,191,0.08)',
-          fill: true, tension: 0.35, pointRadius: 2.5,
-          pointBackgroundColor: '#fff', pointBorderColor: CHART_COLORS.action,
-          pointBorderWidth: 2,
-        }],
+        datasets: [
+          {
+            label: 'Cumulative collected',
+            data: cum,
+            borderColor: CHART_COLORS.action,
+            backgroundColor: 'rgba(26,79,191,0.08)',
+            fill: true,
+            tension: 0.35,
+            pointRadius: 2.5,
+            pointBackgroundColor: '#fff',
+            pointBorderColor: CHART_COLORS.action,
+            pointBorderWidth: 2,
+          },
+        ],
       },
-      options: baseBarOpts(),
+      options: baseBarOpts(true, { x: 'Month', y: 'Amount (K)' }),
     });
     return () => chart.destroy();
   }, [months, hasFlow]);
@@ -126,28 +159,43 @@ export function ReportsPage() {
       type: 'bar',
       data: {
         labels: ['Current', '1-30d', '31-60d', '61-90d', '90d+'],
-        datasets: [{
-          data: [
-            Number(b['current'] ?? 0) / 100,
-            Number(b['d1_30'] ?? 0) / 100,
-            Number(b['d31_60'] ?? 0) / 100,
-            Number(b['d61_90'] ?? 0) / 100,
-            Number(b['d90p'] ?? 0) / 100,
-          ],
-          backgroundColor: ['#2E7D32', CHART_COLORS.warn, '#F57C00', CHART_COLORS.deep, CHART_COLORS.risk],
-          borderRadius: 2, barPercentage: 0.7,
-        }],
+        datasets: [
+          {
+            data: [
+              Number(b['current'] ?? 0) / 100,
+              Number(b['d1_30'] ?? 0) / 100,
+              Number(b['d31_60'] ?? 0) / 100,
+              Number(b['d61_90'] ?? 0) / 100,
+              Number(b['d90p'] ?? 0) / 100,
+            ],
+            backgroundColor: [
+              '#2E7D32',
+              CHART_COLORS.warn,
+              '#F57C00',
+              CHART_COLORS.deep,
+              CHART_COLORS.risk,
+            ],
+            borderRadius: 2,
+            barPercentage: 0.7,
+          },
+        ],
       },
       options: {
         indexAxis: 'y' as const,
-        responsive: true, maintainAspectRatio: false,
+        responsive: true,
+        maintainAspectRatio: false,
         plugins: { legend: { display: false } },
         scales: {
           x: {
-            grid: { color: '#ECECEC' }, border: { display: false },
-            ticks: { color: '#888', callback: (v: string | number) => `K${(Number(v) / 1000).toFixed(0)}k` },
+            title: axisTitle('Outstanding (K)'),
+            grid: { color: '#ECECEC' },
+            border: { display: false },
+            ticks: {
+              color: '#888',
+              callback: (v: string | number) => `K${(Number(v) / 1000).toFixed(0)}k`,
+            },
           },
-          y: { grid: { display: false }, ticks: { color: '#3A4050' } },
+          y: { title: axisTitle('Aging'), grid: { display: false }, ticks: { color: '#3A4050' } },
         },
       },
     });
@@ -223,14 +271,21 @@ export function ReportsPage() {
       <div className="grid grid-cols-1 items-start gap-3.5 xl:grid-cols-[1.4fr_1fr]">
         <div className="space-y-3.5">
           <ChartCard title="Disbursed vs Collected · last 6 months">
-            {hasFlow
-              ? <canvas ref={barRef} />
-              : <ChartEmpty icon={<FiBarChart2 size={18} />} label="No disbursements or collections in the last 6 months" />}
+            {hasFlow ? (
+              <canvas ref={barRef} />
+            ) : (
+              <ChartEmpty
+                icon={<FiBarChart2 size={18} />}
+                label="No disbursements or collections in the last 6 months"
+              />
+            )}
           </ChartCard>
           <ChartCard title="Collections trend · cumulative" height={220}>
-            {hasFlow
-              ? <canvas ref={trendRef} />
-              : <ChartEmpty icon={<FiTrendingUp size={18} />} label="No collections recorded yet" />}
+            {hasFlow ? (
+              <canvas ref={trendRef} />
+            ) : (
+              <ChartEmpty icon={<FiTrendingUp size={18} />} label="No collections recorded yet" />
+            )}
           </ChartCard>
         </div>
 
@@ -238,23 +293,34 @@ export function ReportsPage() {
           <ChartCard
             title="Portfolio at Risk · aging"
             height={230}
-            right={hasPar ? (
-              <span style={{ fontSize: 11, fontWeight: 800, color: parColor(par.par30Pct) }}>
-                PAR-30 {par.par30Pct.toFixed(1)}%
-              </span>
-            ) : undefined}
+            right={
+              hasPar ? (
+                <span style={{ fontSize: 11, fontWeight: 800, color: parColor(par.par30Pct) }}>
+                  PAR-30 {par.par30Pct.toFixed(1)}%
+                </span>
+              ) : undefined
+            }
           >
-            {hasPar
-              ? <canvas ref={parRef} />
-              : <ChartEmpty icon={<FiPieChart size={18} />} label="Nothing outstanding — portfolio is current" />}
+            {hasPar ? (
+              <canvas ref={parRef} />
+            ) : (
+              <ChartEmpty
+                icon={<FiPieChart size={18} />}
+                label="Nothing outstanding: portfolio is current"
+              />
+            )}
           </ChartCard>
 
           <div className="overflow-hidden rounded-card border border-line bg-white">
-            <div className="band"><span className="t">Loan Breakdown</span></div>
+            <div className="band">
+              <span className="t">Loan Breakdown</span>
+            </div>
             <div className="px-3.5 pb-3">
               {breakdown.map((r) => (
-                <div key={r.id}
-                  className="flex items-center justify-between border-b border-line-2 py-2.5 text-[12px] last:border-none">
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between border-b border-line-2 py-2.5 text-[12px] last:border-none"
+                >
                   <span className="flex items-center gap-2 text-ink-2">
                     <i className="h-2.5 w-2.5 rounded-sm" style={{ background: r.color }} />
                     {r.label}

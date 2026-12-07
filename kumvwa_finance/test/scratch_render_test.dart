@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'package:kumvwa_finance/core/theme/app_theme.dart';
 import 'package:kumvwa_finance/features/auth/domain/user_session.dart';
@@ -30,9 +29,7 @@ class _Authed extends AuthController {
 }
 
 void main() {
-  setUpAll(() {
-    GoogleFonts.config.allowRuntimeFetching = false;
-  });
+  setUpAll(() {});
 
   Future<void> pumpHome(
     WidgetTester tester, {

@@ -28,7 +28,7 @@ export interface SettingDef {
 export const SETTING_GROUPS = ['General', 'Access', 'Loans', 'Payments'] as const;
 
 /**
- * The platform's settings catalogue — the single source of truth.
+ * The platform's settings catalogue, the single source of truth.
  *
  * Keys are a fixed allow-list on purpose: an operator cannot invent a setting
  * that no code reads. Adding one here is the only way to make it settable, and
@@ -72,7 +72,7 @@ export const SETTING_DEFS = {
     type: 'boolean',
     default: true,
     group: 'Access',
-    help: 'Not enforced yet — recorded for the client app rollout.',
+    help: 'Not enforced yet. Recorded for the client app rollout.',
     enforced: false,
   },
   cross_lender_visibility: {
@@ -105,8 +105,8 @@ export const SETTING_DEFS = {
 
 export type SettingKey = keyof typeof SETTING_DEFS;
 
-/** The boolean subset — kept as its own export because the flag API predates
- *  the general settings catalogue and other modules import these names. */
+/** The boolean subset, kept as its own export because the flag API predates
+ * the general settings catalogue and other modules import these names. */
 export const FLAG_KEYS = [
   'signup_enabled',
   'client_app_enabled',
@@ -205,7 +205,7 @@ export class PlatformService {
   async value<T>(key: SettingKey): Promise<T> {
     const overrides = await this.overrides();
     const def = this.def(key);
-    return (overrides.has(key) ? (overrides.get(key) as T) : (def.default as T));
+    return overrides.has(key) ? (overrides.get(key) as T) : (def.default as T);
   }
 
   // ── writes ───────────────────────────────────────────────────────────────

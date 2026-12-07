@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:kumvwa_finance/core/theme/app_fonts.dart';
 
 import 'package:kumvwa_finance/core/config/env.dart';
 import 'package:kumvwa_finance/core/network/api_exception.dart';
@@ -33,9 +33,22 @@ enum _Stage {
 PayProvider _detectProvider(String phone) {
   final digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
   final local = digits.startsWith('260') ? digits.substring(3) : digits;
-  if (local.startsWith('97') || local.startsWith('77') || local.startsWith('57')) return PayProvider.airtelMoney;
+  if (local.startsWith('97') ||
+      local.startsWith('77') ||
+      local.startsWith('57'))
+    return PayProvider.airtelMoney;
   if (local.startsWith('95')) return PayProvider.zamtelKwacha;
   return PayProvider.mtnMomo; // 96/56/76 and fallback
+}
+
+/// Server-side rule, mirrored for a fast answer: a Zambian mobile number is
+/// 9 digits after the country code, starting 5–9.
+bool _isValidZmMobile(String phone) {
+  final digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
+  final local = digits.startsWith('260')
+      ? digits.substring(3)
+      : digits.replaceFirst(RegExp(r'^0'), '');
+  return RegExp(r'^[5-9]\d{8}$').hasMatch(local);
 }
 
 String _maskedPhone(String phone) {
@@ -113,7 +126,6 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
 
   Timer? _timer;
   int _secondsLeft = 60;
-  bool _apiDone = false;
   bool _busy = false;
   String? _failureMsg;
 
@@ -126,13 +138,35 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
   void initState() {
     super.initState();
     final session = ref.read(authControllerProvider).session;
+    // Two different numbers, for two different jobs. `_phone` is the account's
+    // full number: it can be validated and its prefix read. The loan's number
+    // arrives masked, which is the only thing that may be DISPLAYED, a masked
+    // string has no prefix, so reading a network from it silently says MTN and
+    // validating it fails every payment.
     _phone = session?.phone ?? '';
-    _method = _detectProvider(_phone);
+    final wire = widget.loan.payerProvider;
+    if (wire != null) {
+      _method = PayProvider.fromWire(wire) ?? PayProvider.lipila;
+    } else if (_registeredPhone != null) {
+      // Masked number, no network reported: name no network rather than guess.
+      _method = PayProvider.lipila;
+    } else {
+      _method = _detectProvider(_phone);
+    }
   }
 
+  /// The number the loan is registered to, exactly as the API reports it.
+  String? get _registeredPhone => widget.loan.registeredPhone;
+
+  /// What may be shown: the loan's line when known, else the account's masked.
+  String get _displayPhone =>
+      _registeredPhone ?? (_phone.isEmpty ? '' : _maskedPhone(_phone));
+
+  /// ONE way to pay: the mobile-money number this account was registered with.
+  /// There is deliberately no rail picker and no bank option, the rail is
+  /// decided from that number, and the API refuses any other destination.
   List<_MethodRow> get _rows => [
-    _MethodRow(_method, '${_maskedPhone(_phone)} · PIN on your phone', instant: true),
-    const _MethodRow(PayProvider.bank, 'Bank transfer · lender confirms', instant: false),
+    _MethodRow(_method, '$_displayPhone · PIN on your phone', instant: true),
   ];
 
   @override
@@ -145,6 +179,15 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
   double get _amount => double.tryParse(_amountCtrl.text.trim()) ?? 0;
 
   PayProvider get _provider => _method;
+
+  /// What to send as a rail hint, if anything. When the loan's network is
+  /// unknown (masked number, older API) send NOTHING and let the server derive
+  /// it from the registered number — naming a rail we guessed is how a payment
+  /// lands on the wrong network.
+  PayProvider? get _railHint =>
+      widget.loan.payerProvider != null || _registeredPhone == null
+      ? _method
+      : null;
 
   // ───────────────────────── actions ─────────────────────────
 
@@ -165,14 +208,22 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
   /// unapproved charge show a green tick — and the loan balance is only
   /// settled server-side, so the app and the ledger would disagree.
   Future<void> _send() async {
-    if (_method == PayProvider.bank) {
-      setState(() => _stage = _Stage.bankDetails);
+    // The API only ever pushes to the number registered on the account, so an
+    // account without one can never be paid from. Say that here instead of
+    // letting the server's 400 land on the failure screen.
+    // The server charges the loan's registered number; that is validated when
+    // the client is onboarded, and it reaches us masked. Only a payment that
+    // falls back to the account number needs checking here.
+    if (_registeredPhone == null && !_isValidZmMobile(_phone)) {
+      _fail(
+        'Add a valid Zambian mobile money number to your account before paying. '
+        'Payments can only be made from your registered number.',
+      );
       return;
     }
     setState(() {
       _stage = _Stage.processing;
       _secondsLeft = 60;
-      _apiDone = false;
       _failureMsg = null;
       _intent = null;
     });
@@ -182,7 +233,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
       final intent = await repo.payLoan(
         loanId: widget.loan.id,
         amountKwacha: _amount,
-        provider: _provider,
+        provider: _railHint,
       );
       if (!mounted) return;
       setState(() => _intent = intent);
@@ -216,7 +267,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
         // money is safe to spend.
         _fail(
           'We have not heard back from your provider yet. If you approved the '
-          'prompt, the payment will still go through — check your receipts in '
+          'prompt, the payment will still go through: check your receipts in '
           'a few minutes before trying again.',
         );
       }
@@ -254,7 +305,6 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
     if (!mounted) return;
     if (status.isPaid) {
       setState(() {
-        _apiDone = true;
         _stage = _Stage.success;
       });
     } else {
@@ -273,37 +323,65 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
     }
   }
 
+  /// Bank transfers are reconciled by the LENDER. The app deliberately does
+  /// not POST anything here: it used to call `/loans/:id/repayments`, which
+  /// credited the loan before a single kwacha had arrived. Only the lender
+  /// recording the actual bank credit may move the balance.
   Future<void> _bankConfirm() async {
     setState(() => _busy = true);
-    try {
-      await ref
-          .read(loansRepositoryProvider)
-          .recordPayment(widget.loan.id, amount: _amount);
-    } catch (_) {
-      // Lender reconciles from the console either way.
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _stage = _Stage.bankSent;
+      });
     }
-    if (mounted) setState(() => _stage = _Stage.bankSent);
   }
 
+  /// "Pay interest & extend": the extension fee is CHARGED first (a real
+  /// payment intent priced by the API), and the due dates move server-side only
+  /// once that charge settles. The old path booked the extension with no money
+  /// moving at all.
   Future<void> _carryOver() async {
+    if (Env.useMocks) {
+      setState(() => _busy = true);
+      try {
+        await ref.read(loansRepositoryProvider).rollover(widget.loan.id);
+        if (mounted)
+          setState(() {
+            _busy = false;
+            _stage = _Stage.success;
+          });
+      } on ApiException catch (e) {
+        if (mounted) setState(() => _busy = false);
+        _fail(e.message);
+      } catch (_) {
+        if (mounted) setState(() => _busy = false);
+        _fail(null);
+      }
+      return;
+    }
+
     setState(() {
       _stage = _Stage.processing;
       _secondsLeft = 60;
-      _apiDone = false;
       _failureMsg = null;
+      _intent = null;
     });
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) return t.cancel();
-      setState(() => _secondsLeft = 60 - t.tick);
-      if (t.tick >= 4 && _apiDone) {
-        t.cancel();
-        setState(() => _stage = _Stage.success);
-      }
-    });
+    final repo = ref.read(paymentsRepositoryProvider);
     try {
-      await ref.read(loansRepositoryProvider).rollover(widget.loan.id);
-      _apiDone = true;
+      final intent = await repo.payRollover(
+        loanId: widget.loan.id,
+        provider: _provider,
+      );
+      if (!mounted) return;
+      setState(() => _intent = intent);
+      if (intent.status.isFinal) {
+        _settleFromStatus(intent.status);
+        return;
+      }
+      _startCountdown();
+      await _pollUntilFinal(repo, intent.id);
     } on ApiException catch (e) {
       _fail(e.message);
     } catch (_) {
@@ -360,7 +438,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
       children: [
         Text(
           title,
-          style: GoogleFonts.poppins(
+          style: AppFonts.poppins(
             fontSize: 16,
             fontWeight: FontWeight.w700,
             color: AppColors.ink,
@@ -395,7 +473,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
         const SizedBox(height: 4),
         Text(
           Fmt.money(_amount, decimals: 2),
-          style: GoogleFonts.poppins(
+          style: AppFonts.poppins(
             fontSize: 28,
             fontWeight: FontWeight.w800,
             color: AppColors.blue900,
@@ -410,7 +488,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
             ],
             decoration: const InputDecoration(
               isDense: true,
-              hintText: 'Adjust amount — partial payments allowed',
+              hintText: 'Adjust amount: partial payments allowed',
               border: InputBorder.none,
               hintStyle: TextStyle(fontSize: 12, color: AppColors.muted),
             ),
@@ -481,7 +559,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
         ),
       );
 
-  /// Icon hint card — proper iconography, no emoji.
+  /// Icon hint card, proper iconography, no emoji.
   Widget _hint({
     required IconData icon,
     required Widget text,
@@ -614,7 +692,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
                           borderRadius: BorderRadius.circular(99),
                         ),
                         child: Text(
-                          r.instant ? 'Instant' : '1–24 hrs',
+                          r.instant ? 'Instant' : '1 to 24 hrs',
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w800,
@@ -728,7 +806,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
               'Installment ${widget.loan.nextInstallment!.number} of '
                   '${widget.loan.termInstallments}',
             ),
-            _brow('Paying from', '${_provider.label} ${_maskedPhone(_phone)}'),
+            _brow('Paying from', '${_provider.label} $_displayPhone'),
             _brow(
               "You'll be asked to",
               'Enter PIN on your phone',
@@ -748,7 +826,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
                 text: 'Never share your PIN',
                 style: TextStyle(fontWeight: FontWeight.w800),
               ),
-              TextSpan(text: ' with anyone — including Kumvwa staff.'),
+              TextSpan(text: ' with anyone: including Kumvwa staff.'),
             ],
           ),
         ),
@@ -794,7 +872,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
             const SizedBox(height: 20),
             Text(
               "We've sent a payment prompt",
-              style: GoogleFonts.poppins(
+              style: AppFonts.poppins(
                 fontSize: 16.5,
                 fontWeight: FontWeight.w700,
                 color: AppColors.ink,
@@ -828,7 +906,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
             const SizedBox(height: 16),
             Text(
               '0:${_secondsLeft.toString().padLeft(2, '0')}',
-              style: GoogleFonts.poppins(
+              style: AppFonts.poppins(
                 fontSize: 26,
                 fontWeight: FontWeight.w800,
                 color: AppColors.blue600,
@@ -934,7 +1012,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
             const SizedBox(height: 16),
             Text(
               'Payment successful',
-              style: GoogleFonts.poppins(
+              style: AppFonts.poppins(
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
                 color: AppColors.ink,
@@ -984,7 +1062,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
 
   Widget _bankDetails() => Column(
     children: [
-      _head('Bank transfer', 'Confirmed by your lender · 1–24 hrs'),
+      _head('Bank transfer', 'Confirmed by your lender ·1 to 24 hrs'),
       _amountCard(label: 'Transfer exactly this amount'),
       Container(
         margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -1021,7 +1099,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
               ),
               TextSpan(
                 text:
-                    " — it's how your lender matches your payment to "
+                    ". It's how your lender matches your payment to "
                     'this loan.',
               ),
             ],
@@ -1060,7 +1138,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
             const SizedBox(height: 16),
             Text(
               'Transfer recorded',
-              style: GoogleFonts.poppins(
+              style: AppFonts.poppins(
                 fontSize: 16.5,
                 fontWeight: FontWeight.w700,
                 color: AppColors.ink,
@@ -1110,7 +1188,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
             const SizedBox(height: 16),
             Text(
               'Payment not completed',
-              style: GoogleFonts.poppins(
+              style: AppFonts.poppins(
                 fontSize: 16.5,
                 fontWeight: FontWeight.w700,
                 color: AppColors.ink,
@@ -1119,7 +1197,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
             const SizedBox(height: 6),
             Text(
               _failureMsg ??
-                  'No approval was received in time — no money has left '
+                  'No approval was received in time: no money has left '
                       'your wallet. You can try again.',
               textAlign: TextAlign.center,
               style: const TextStyle(

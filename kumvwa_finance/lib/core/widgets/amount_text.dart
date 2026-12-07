@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:kumvwa_finance/core/theme/app_fonts.dart';
 
 import 'package:kumvwa_finance/core/utils/format.dart';
 
@@ -26,7 +26,7 @@ class AmountText extends StatelessWidget {
     return Text(
       Fmt.money(amount, decimals: decimals),
       maxLines: 1,
-      style: GoogleFonts.poppins(
+      style: AppFonts.poppins(
         fontSize: fontSize,
         fontWeight: fontWeight,
         color: color,

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:kumvwa_finance/core/theme/app_fonts.dart';
 
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
 
@@ -48,7 +48,8 @@ class AppNavItem extends StatelessWidget {
           label: label,
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: [              AnimatedContainer(
+            children: [
+              AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 curve: Curves.easeOut,
                 height: 3,
@@ -68,7 +69,7 @@ class AppNavItem extends StatelessWidget {
                 label,
                 // Longest label across both shells is "Requests"; 9.5px keeps
                 // it on one line next to a 20px icon in a 1/5-width cell.
-                style: GoogleFonts.poppins(
+                style: AppFonts.poppins(
                   fontSize: 9.5,
                   fontWeight: active ? FontWeight.w700 : FontWeight.w600,
                   color: color,
@@ -104,7 +105,10 @@ class AppNavBar extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: SizedBox(height: height, child: Row(children: children)),
+        child: SizedBox(
+          height: height,
+          child: Row(children: children),
+        ),
       ),
     );
   }

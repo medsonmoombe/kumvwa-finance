@@ -7,7 +7,7 @@ import 'package:kumvwa_finance/features/notifications/domain/app_notification.da
 
 // Canonical field mappings between the API and the app's domain models.
 //
-// Money convention on the backend: every amount appears twice — a kwacha
+// Money convention on the backend: every amount appears twice, a kwacha
 // number (`principal`, `paidAmount`…) and a string of ngwee (`*Minor`,
 // e.g. `"40000"`). Most mobile surfaces read kwacha numbers, but the
 // client-facing loan detail is minor-only, so we keep both parsers.

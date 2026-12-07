@@ -11,8 +11,8 @@ import { HttpProviderAdapter } from './http-provider.base';
  * arrives later as a webhook.
  *
  * Still to fill in from MTN's docs: the request and response bodies. Everything
- * shared — credential resolution, `+260` normalisation, idempotency keys,
- * timeouts, signature verification — is implemented in the base class.
+ * shared, credential resolution, `+260` normalisation, idempotency keys,
+ * timeouts, signature verification, is implemented in the base class.
  */
 @Injectable()
 export class MtnMomoProvider extends HttpProviderAdapter {

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Put } from '@nestjs/common';
 
 import type { TokenClaims } from '../../common/crypto/token.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -11,6 +11,7 @@ import {
   SubmitVerificationDto,
   UpdateApplicationDto,
   UpdateBrandingDto,
+  UpdateRequirementsDto,
 } from './dto/tenants.dto';
 import { TenantsService } from './tenants.service';
 
@@ -27,28 +28,19 @@ export class TenantsController {
 
   @Post('me/verification')
   @AllowUnverifiedTenant()
-  submitVerification(
-    @CurrentUser() u: TokenClaims,
-    @Body() dto: SubmitVerificationDto,
-  ) {
+  submitVerification(@CurrentUser() u: TokenClaims, @Body() dto: SubmitVerificationDto) {
     return this.tenants.submitVerification(u.tenantId!, u.sub, dto);
   }
 
   @Post('me/resubmit')
   @AllowUnverifiedTenant()
-  resubmit(
-    @CurrentUser() u: TokenClaims,
-    @Body() dto: ResubmitVerificationDto,
-  ) {
+  resubmit(@CurrentUser() u: TokenClaims, @Body() dto: ResubmitVerificationDto) {
     return this.tenants.resubmitVerification(u.tenantId!, u.sub, dto);
   }
 
   @Patch('me/application')
   @AllowUnverifiedTenant()
-  updateApplication(
-    @CurrentUser() u: TokenClaims,
-    @Body() dto: UpdateApplicationDto,
-  ) {
+  updateApplication(@CurrentUser() u: TokenClaims, @Body() dto: UpdateApplicationDto) {
     return this.tenants.updateRejectedApplication(u.tenantId!, u.sub, dto);
   }
 
@@ -62,11 +54,24 @@ export class TenantsController {
 
   @Patch('me/branding')
   @RequirePermissions('branding.manage')
-  updateBranding(
-    @CurrentUser() u: TokenClaims,
-    @Body() dto: UpdateBrandingDto,
-  ) {
+  updateBranding(@CurrentUser() u: TokenClaims, @Body() dto: UpdateBrandingDto) {
     return this.tenants.updateBranding(u.tenantId!, u.sub, dto);
+  }
+
+  /**
+   * What this lender requires a borrower to have on file before applying.
+   * Any staff member may read it (the application screen shows it); changing
+   * it is part of onboarding a client, so it uses that permission.
+   */
+  @Get('me/profile-requirements')
+  profileRequirements(@CurrentUser() u: TokenClaims) {
+    return this.tenants.profileRequirements(u.tenantId!);
+  }
+
+  @Put('me/profile-requirements')
+  @RequirePermissions('clients.invite')
+  updateProfileRequirements(@CurrentUser() u: TokenClaims, @Body() dto: UpdateRequirementsDto) {
+    return this.tenants.updateProfileRequirements(u.tenantId!, u.sub, dto);
   }
 }
 

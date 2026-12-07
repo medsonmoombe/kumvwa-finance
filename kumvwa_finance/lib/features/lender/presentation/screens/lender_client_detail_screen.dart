@@ -9,26 +9,42 @@ import 'package:kumvwa_finance/core/theme/app_colors.dart';
 import 'package:kumvwa_finance/core/theme/app_effects.dart';
 import 'package:kumvwa_finance/core/theme/app_text.dart';
 import 'package:kumvwa_finance/core/utils/format.dart';
+import 'package:kumvwa_finance/core/widgets/app_card.dart';
+import 'package:kumvwa_finance/core/widgets/app_loader.dart';
+import 'package:kumvwa_finance/core/widgets/app_refresh.dart';
+import 'package:kumvwa_finance/core/widgets/app_row.dart';
+import 'package:kumvwa_finance/core/widgets/app_state.dart';
+import 'package:kumvwa_finance/core/widgets/icon_tile.dart';
+import 'package:kumvwa_finance/features/lender/presentation/widgets/lender_page_header.dart';
 
 class LenderClientDetailScreen extends ConsumerStatefulWidget {
   const LenderClientDetailScreen({super.key, required this.clientId});
   final String clientId;
 
   @override
-  ConsumerState<LenderClientDetailScreen> createState() => _LenderClientDetailScreenState();
+  ConsumerState<LenderClientDetailScreen> createState() =>
+      _LenderClientDetailScreenState();
 }
 
-class _LenderClientDetailScreenState extends ConsumerState<LenderClientDetailScreen> {
+class _LenderClientDetailScreenState
+    extends ConsumerState<LenderClientDetailScreen> {
   Map<String, dynamic>? _client;
   String? _error;
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    _load();
+  }
 
   Future<void> _load() async {
     try {
-      final result = await ref.read(apiClientProvider).getA('/clients/${widget.clientId}');
-      if (mounted) setState(() => _client = Map<String, dynamic>.from(result.data as Map));
+      final result = await ref
+          .read(apiClientProvider)
+          .getA('/clients/${widget.clientId}');
+      if (mounted) {
+        setState(() => _client = Map<String, dynamic>.from(result.data as Map));
+      }
     } on DioException catch (e) {
       if (mounted) setState(() => _error = ApiException.fromDio(e).message);
     }
@@ -39,19 +55,138 @@ class _LenderClientDetailScreenState extends ConsumerState<LenderClientDetailScr
     final client = _client;
     return Scaffold(
       backgroundColor: AppColors.bg,
-      appBar: AppBar(title: const Text('Client details')),
-      body: client == null ? Center(child: _error == null ? const CircularProgressIndicator(color: AppColors.blue600) : Text(_error!)) : ListView(padding: const EdgeInsets.all(18), children: [
-        Text(client['name'] as String? ?? 'Client', style: AppText.pageTitle),
-        const SizedBox(height: 4), Text(client['phone'] as String? ?? '', style: AppText.rowSub),
-        const SizedBox(height: 14),
-        _PerformanceCard(raw: client['performance']),
-        const SizedBox(height: 14),
-        _Section(title: 'Profile', children: [
-          _Field('Email', client['email'] as String? ?? 'Not provided'), _Field('NRC', client['nrc'] as String? ?? 'Not provided'), _Field('Date of birth', client['dob']?.toString() ?? 'Not provided'), _Field('Address', client['address'] as String? ?? 'Not provided'), _Field('Employment', client['employmentStatus'] as String? ?? 'Not provided'), _Field('Income band', client['incomeBand'] as String? ?? 'Not provided'), _Field('Income source', client['incomeSource'] as String? ?? 'Not provided'), _Field('Next of kin', client['kinName'] as String? ?? 'Not provided'), _Field('Kin phone', client['kinPhone'] as String? ?? 'Not provided'), _Field('Second next of kin', client['kin2Name'] as String? ?? 'Not provided'), _Field('Second kin phone', client['kin2Phone'] as String? ?? 'Not provided'),
-        ]),
-        const SizedBox(height: 14), Text('Loans', style: AppText.cardTitle), const SizedBox(height: 8),
-        ...((client['loans'] as List? ?? []).map((raw) { final loan = Map<String, dynamic>.from(raw as Map); return Card(child: ListTile(onTap: () => context.push('/lender/loans/${loan['id']}'), title: Text(loan['loanRef'] as String? ?? 'Loan'), subtitle: Text('${loan['status'] ?? ''} | Outstanding ${Fmt.money((loan['outstanding'] as num?) ?? 0)}'), trailing: const Icon(Icons.chevron_right_rounded))); })),
-      ]),
+      body: AppRefresh(
+        onRefresh: _load,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          children: [
+            LenderPageHeader(
+              eyebrow: 'Client profile',
+              title: client?['name'] as String? ?? 'Client details',
+              subtitle: 'Review this client’s profile and loan activity',
+              onBack: () => context.pop(),
+            ),
+            if (client == null)
+              _placeholder()
+            else
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppInsets.page,
+                  18,
+                  AppInsets.page,
+                  32,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _PerformanceCard(raw: client['performance']),
+                    const SizedBox(height: 18),
+                    const SectionHeader(title: 'Profile'),
+                    AppCard(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 4,
+                      ),
+                      child: Column(children: _profileRows(client)),
+                    ),
+                    const SizedBox(height: 18),
+                    const SectionHeader(title: 'Loans'),
+                    _LoansCard(loans: client['loans']),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _placeholder() {
+    if (_error != null) {
+      return AppStateView(
+        icon: Icons.cloud_off_rounded,
+        tone: TileTone.red,
+        title: 'Could not load this client',
+        message: _error,
+        actionLabel: 'Try again',
+        onAction: _load,
+      );
+    }
+    return const Padding(
+      padding: EdgeInsets.only(top: 80),
+      child: Center(child: AppLoader(message: 'Loading client…')),
+    );
+  }
+
+  static List<Widget> _profileRows(Map<String, dynamic> client) {
+    final rows = <(String, String)>[
+      ('Email', client['email'] as String? ?? 'Not provided'),
+      ('NRC', client['nrc'] as String? ?? 'Not provided'),
+      ('Date of birth', client['dob']?.toString() ?? 'Not provided'),
+      ('Address', client['address'] as String? ?? 'Not provided'),
+      ('Employment', client['employmentStatus'] as String? ?? 'Not provided'),
+      ('Income band', client['incomeBand'] as String? ?? 'Not provided'),
+      ('Income source', client['incomeSource'] as String? ?? 'Not provided'),
+      ('Next of kin', client['kinName'] as String? ?? 'Not provided'),
+      ('Kin phone', client['kinPhone'] as String? ?? 'Not provided'),
+      ('Second next of kin', client['kin2Name'] as String? ?? 'Not provided'),
+      ('Second kin phone', client['kin2Phone'] as String? ?? 'Not provided'),
+    ];
+    return [
+      for (var i = 0; i < rows.length; i++)
+        KeyValueRow(
+          label: rows[i].$1,
+          value: rows[i].$2,
+          dense: true,
+          showDivider: i < rows.length - 1,
+        ),
+    ];
+  }
+}
+
+class _LoansCard extends StatelessWidget {
+  const _LoansCard({required this.loans});
+
+  final Object? loans;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = (loans as List? ?? const [])
+        .map((raw) => Map<String, dynamic>.from(raw as Map))
+        .toList();
+
+    if (items.isEmpty) {
+      return const AppCard(
+        child: AppStateView(
+          icon: Icons.receipt_long_outlined,
+          title: 'No loans yet',
+          message: 'This client has not taken a loan with you.',
+          compact: true,
+        ),
+      );
+    }
+
+    return AppCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      child: Column(
+        children: [
+          for (var i = 0; i < items.length; i++)
+            AppRow(
+              title: items[i]['loanRef'] as String? ?? 'Loan',
+              subtitle:
+                  '${items[i]['status'] ?? ''} · Outstanding '
+                  '${Fmt.money((items[i]['outstanding'] as num?) ?? 0)}',
+              showDivider: i < items.length - 1,
+              trailing: const Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: AppColors.muted,
+              ),
+              onTap: () => context.push('/lender/loans/${items[i]['id']}'),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -84,28 +219,20 @@ class _PerformanceCard extends StatelessWidget {
         ? AppColors.amber
         : AppColors.red;
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        border: Border.all(color: AppColors.line),
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        boxShadow: AppShadows.sh1,
-      ),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Repayment behaviour', style: AppText.cardTitle),
           const SizedBox(height: 10),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      hasHistory ? '${_trim(rate)}%' : '—',
+                      hasHistory ? '${_trim(rate)}%' : 'N/A',
                       style: AppText.statValue.copyWith(
                         color: tone,
                         fontSize: 30,
@@ -123,11 +250,19 @@ class _PerformanceCard extends StatelessWidget {
               if (hasHistory)
                 Column(
                   children: [
-                    _Count(label: 'On time', value: onTime, color: AppColors.green700),
+                    _Count(
+                      label: 'On time',
+                      value: onTime,
+                      color: AppColors.green700,
+                    ),
                     const SizedBox(height: 6),
                     _Count(label: 'Late', value: late, color: AppColors.amber),
                     const SizedBox(height: 6),
-                    _Count(label: 'Overdue', value: overdueNow, color: AppColors.red),
+                    _Count(
+                      label: 'Overdue',
+                      value: overdueNow,
+                      color: AppColors.red,
+                    ),
                   ],
                 ),
             ],
@@ -140,7 +275,7 @@ class _PerformanceCard extends StatelessWidget {
               child: LinearProgressIndicator(
                 value: rate / 100,
                 minHeight: 6,
-                backgroundColor: AppColors.blue50,
+                backgroundColor: AppColors.neutral,
                 valueColor: AlwaysStoppedAnimation<Color>(tone),
               ),
             ),
@@ -161,30 +296,21 @@ class _PerformanceCard extends StatelessWidget {
 
 class _Count extends StatelessWidget {
   const _Count({required this.label, required this.value, required this.color});
-  final String label; final int value; final Color color;
+  final String label;
+  final int value;
+  final Color color;
+
   @override
   Widget build(BuildContext context) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8, height: 8,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 6),
-          Text('$value $label', style: AppText.fine),
-        ],
-      );
-}
-
-class _Section extends StatelessWidget {
-  const _Section({required this.title, required this.children});
-  final String title; final List<Widget> children;
-  @override
-  Widget build(BuildContext context) => Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AppColors.card, border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(12)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: AppText.cardTitle), const SizedBox(height: 8), ...children]));
-}
-
-class _Field extends StatelessWidget {
-  const _Field(this.label, this.value); final String label; final String value;
-  @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Text(label, style: AppText.fine)), Expanded(child: Text(value, textAlign: TextAlign.right, style: AppText.paragraph))]));
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 7,
+        height: 7,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+      const SizedBox(width: 6),
+      Text('$value $label', style: AppText.fine),
+    ],
+  );
 }

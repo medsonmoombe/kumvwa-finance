@@ -78,6 +78,12 @@ export type {
 } from './loans/terms';
 
 export { repaymentPerformance, combinePerformance } from './loans/performance';
+export { scoreBorrower } from './loans/behaviour';
+export type {
+  BorrowerBehaviour,
+  BorrowerBand,
+  BorrowerLoanHistory,
+} from './loans/behaviour';
 export type {
   RepaymentPerformance,
   PerformanceInstallment,
@@ -87,6 +93,7 @@ export {
   nominalInterestMinor,
   distributeInterest,
   interestPaidOnInstallment,
+  remainingInterestMinor,
 } from './loans/interest';
 
 export {
@@ -121,13 +128,12 @@ export type { PermissionKey } from './permissions';
 
 export {
   DEFAULT_BILLING_PLAN,
-  activeExtraSlots,
-  resolveCapacity,
-  slotUnitPrice,
+  clientPassActive,
+  clientPassPrice,
+  trialClients,
   capacityStatus,
-  priceForSlots,
   validateBillingPlan,
-  slotExpiry,
+  passExpiry,
 } from './billing/capacity';
 export type {
   BillingPlanShape,
@@ -146,7 +152,13 @@ export {
   isSettled,
   requiresPhone,
   providerFromPhone,
+  isWalletPurpose,
+  WALLET_PURPOSES,
 } from './payments/state-machine';
+export type { WalletPurpose } from './payments/state-machine';
+
+export { railFeeMinor, DEFAULT_LIPILA_FEES } from './payments/rail-fees';
+export type { RailFeeSchedule, RailFeeTable } from './payments/rail-fees';
 export type {
   PaymentStatus,
   PaymentPurpose,

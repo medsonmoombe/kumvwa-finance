@@ -1,35 +1,68 @@
 import { z } from 'zod';
 
+import { decodeWebhookKey } from '../common/utils/standard-webhooks';
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['dev', 'test', 'prod']).default('dev'),
   PORT: z.coerce.number().int().positive().default(8080),
   CORS_ORIGINS: z
     .string()
     .default('')
-    .transform((s) => s.split(',').map((o) => o.trim()).filter(Boolean)),
+    .transform((s) =>
+      s
+        .split(',')
+        .map((o) => o.trim())
+        .filter(Boolean),
+    ),
 
   DATABASE_URL: z.string().min(1),
-  REDIS_URL: z.string().min(1),
+  /**
+   * Shared cache. Optional: leave empty (or set `off`) to run entirely on the
+   * in-process fallback — single-instance deployments and laptops without
+   * Redis work the same way, just without cross-instance sharing.
+   */
+  REDIS_URL: z.string().trim().default(''),
 
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_REFRESH_SECRET: z.string().min(32),
   ACCESS_TOKEN_TTL_MIN: z.coerce.number().int().positive().default(15),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
 
+  /**
+   * SameSite for the console's auth cookies. `strict` is the safe default when
+   * the console and the API share a registrable domain (console.example.com +
+   * api.example.com). If they are on genuinely different sites, browsers will
+   * not send a Strict cookie at all, set `none` there (which forces `Secure`)
+   * and add a CSRF token to state-changing requests.
+   */
+  COOKIE_SAMESITE: z.enum(['strict', 'lax', 'none']).default('strict'),
+
+  /**
+   * Refuse passwords found in known breaches (HIBP k-anonymity range API).
+   * Only enforced in prod, CI and dev never depend on an external network.
+   */
+  PASSWORD_BREACH_CHECK: z.enum(['enabled', 'disabled']).default('enabled'),
+
   NRC_HMAC_KEY: z.string().min(32),
   FIELD_ENCRYPTION_KEY: z.string().min(32),
 
   /**
    * Dev only: newly registered tenants skip the BOZ verification gate and can
-   * lend immediately. Never enable in prod — the gate is the compliance story.
+   * lend immediately. Never enable in prod, the gate is the compliance story.
    */
   DEV_AUTO_VERIFY_TENANTS: z
     .string()
     .default('false')
     .transform((v) => v === 'true'),
 
-  OTP_DEV_MODE: z.string().default('true').transform((v) => v === 'true'),
-  OTP_DEV_CODE: z.string().regex(/^\d{6}$/).default('123456'),
+  OTP_DEV_MODE: z
+    .string()
+    .default('true')
+    .transform((v) => v === 'true'),
+  OTP_DEV_CODE: z
+    .string()
+    .regex(/^\d{6}$/)
+    .default('123456'),
   OTP_TTL_MIN: z.coerce.number().int().positive().default(10),
   OTP_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
   CONSOLE_2FA_TTL_MIN: z.coerce.number().int().positive().default(5),
@@ -59,6 +92,17 @@ const envSchema = z.object({
    * sign-up code (link = get the app, code = redeem in-app).
    */
   APP_DOWNLOAD_URL: z.string().url().default('https://kumvwa.finance'),
+  /**
+   * Where the invite email's QR code sends a new borrower. Defaults to the
+   * Play Store listing; point it at a TestFlight/App Store link if that is
+   * where a build actually lives.
+   */
+  PLAY_STORE_URL: z
+    .string()
+    .url()
+    .default(
+      'https://play.google.com/store/apps/details?id=com.kumvwa.kumvwa_finance',
+    ),
 
   REQUEST_MIN_KWACHA: z.coerce.number().positive().default(100),
   REQUEST_MAX_TERM: z.coerce.number().int().positive().default(12),
@@ -106,15 +150,50 @@ const envSchema = z.object({
     .default('false')
     .transform((v) => v === 'true'),
   /** HMAC secret used to verify inbound payment webhooks. */
-  PAYMENTS_WEBHOOK_SECRET: z
-    .string()
-    .min(16)
-    .default('dev-only-payments-webhook-secret'),
+  PAYMENTS_WEBHOOK_SECRET: z.string().min(16).default('dev-only-payments-webhook-secret'),
   /** Minutes a payment intent stays open before it can be swept to expired. */
   PAYMENTS_INTENT_TTL_MIN: z.coerce.number().int().positive().default(15),
 
   /**
-   * Per-rail credentials. Blank means "this rail is not enabled" — the registry
+   * Lipila's tariff, passed through AT COST, Kumvwa takes no margin on a loan.
+   * Defaults are indicative and must be replaced with the contracted numbers;
+   * they are per direction because collections and payouts are priced
+   * separately. A fee is deducted from the lender's wallet and disclosed to the
+   * borrower, so a wrong value here is visible money, not a rounding detail.
+   * Values are basis points (150 = 1.5%) plus a flat ngwee amount. Tiers are not
+   * modelled yet; a single bps+fixed pair per direction is the shape Lipila
+   * publishes, and a tiered schedule can be added without touching callers.
+   */
+  LIPILA_FEE_COLLECTION_BPS: z.coerce.number().int().min(0).max(10000).default(150),
+  LIPILA_FEE_COLLECTION_FIXED_MINOR: z.coerce.number().int().min(0).default(0),
+  LIPILA_FEE_DISBURSEMENT_BPS: z.coerce.number().int().min(0).max(10000).default(150),
+  LIPILA_FEE_DISBURSEMENT_FIXED_MINOR: z.coerce.number().int().min(0).default(50),
+  /** True when the configured values already include VAT (no extra tax line). */
+  LIPILA_FEE_INCLUSIVE_OF_VAT: z
+    .string()
+    .default('true')
+    .transform((v) => v === 'true'),
+
+  /**
+   * Lender-wallet limits, in kwacha. Small defaults: a fat-fingered top-up or
+   * withdrawal should hit a ceiling and be corrected, not move a business's
+   * whole float. 0 disables a ceiling; the minimum is enforced as given.
+   */
+  WALLET_TOPUP_MIN_KWACHA: z.coerce.number().positive().default(10),
+  WALLET_TOPUP_MAX_KWACHA: z.coerce.number().positive().default(50000),
+  WALLET_TOPUP_DAILY_KWACHA: z.coerce.number().positive().default(200000),
+  WALLET_WITHDRAW_MIN_KWACHA: z.coerce.number().positive().default(20),
+  WALLET_WITHDRAW_MAX_KWACHA: z.coerce.number().positive().default(50000),
+  WALLET_WITHDRAW_DAILY_KWACHA: z.coerce.number().positive().default(100000),
+  /**
+   * Hours a newly changed settlement number stays unusable. This is the window
+   * that makes a stolen console session survivable: the redirect needs the OTP
+   * AND the wait, and the owner is notified the moment it changes.
+   */
+  WALLET_SETTLEMENT_COOLDOWN_HOURS: z.coerce.number().int().positive().default(24),
+
+  /**
+   * Per-rail credentials. Blank means "this rail is not enabled", the registry
    * then refuses it with a 503 naming the missing variable rather than guessing.
    * Only consulted when PAYMENTS_DRIVER=live.
    */
@@ -136,12 +215,54 @@ const envSchema = z.object({
   CARD_PSP_WEBHOOK_SECRET: z.string().default(''),
 
   /**
+   * Lipila aggregator. One contract for collections AND disbursements across
+   * MTN, Airtel and Zamtel, so it replaces the per-network rails whenever it is
+   * configured. Sandbox: https://api.lipila.dev · production: https://blz.lipila.io
+   * The API key starts with `Lsk` and is environment-specific, a sandbox key
+   * against the production host (or the reverse) is rejected by Lipila.
+   */
+  LIPILA_BASE_URL: z.string().default('https://api.lipila.dev'),
+  LIPILA_API_KEY: z.string().default(''),
+  /**
+   * Standard Webhooks secret from Dashboard > Settings > Webhooks (base64).
+   * Blank = every Lipila callback is recorded as unverified and ignored, which
+   * is exactly what must happen if the secret is missing: an unverifiable
+   * "payment succeeded" is worse than no callback at all.
+   */
+  LIPILA_WEBHOOK_SECRET: z.string().default(''),
+  /**
+   * Public HTTPS URL of this API's `/payments/webhooks/lipila` route, sent as
+   * the `callbackUrl` header on every Lipila request. Lipila posts to it, so a
+   * loopback or LAN value would silently send every callback nowhere.
+   */
+  LIPILA_CALLBACK_URL: z.string().default(''),
+
+  /**
    * Firebase Cloud Messaging — HTTP v1. The legacy `FCM_SERVER_KEY` send API
    * was retired by Google, so a service account is the only way to deliver:
    * paste the service-account JSON here, or point at the file. Blank = push is
    * logged to the worker console instead of sent (the dev default). In-app
    * notifications work either way.
    */
+  /**
+   * Social sign-up for invited borrowers. Blank = the endpoint refuses with
+   * "not configured" instead of half-working: a provider we cannot verify is
+   * worse than no button at all.
+   *
+   * Google: the OAuth *client IDs* whose tokens we accept (comma-separated:
+   * Android, iOS, and web). Apple: the Services ID (the token's `aud`).
+   */
+  GOOGLE_CLIENT_IDS: z
+    .string()
+    .default('')
+    .transform((s) =>
+      s
+        .split(',')
+        .map((v) => v.trim())
+        .filter(Boolean),
+    ),
+  APPLE_CLIENT_ID: z.string().default(''),
+
   FCM_SERVICE_ACCOUNT_JSON: z.string().default(''),
   FCM_PROJECT_ID: z.string().default(''),
   SENTRY_DSN: z.string().default(''),
@@ -161,13 +282,9 @@ const LOOPBACK_URL = /^(https?:\/\/)?(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])
  * (MinIO, AWS, R2) so the caller can fall back.
  */
 export function regionFromS3Endpoint(endpoint: string): string {
-  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(endpoint)
-    ? endpoint
-    : `https://${endpoint}`;
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(endpoint) ? endpoint : `https://${endpoint}`;
   try {
-    const match = /(?:^|\.)s3\.([a-z0-9-]+)\.backblazeb2\.com$/i.exec(
-      new URL(withScheme).host,
-    );
+    const match = /(?:^|\.)s3\.([a-z0-9-]+)\.backblazeb2\.com$/i.exec(new URL(withScheme).host);
     return match?.[1] ?? '';
   } catch {
     return '';
@@ -184,7 +301,7 @@ export function resolveS3Region(env: Env): string {
 
 /**
  * Deploy guard for storage. Both values below are *signed into the URLs handed
- * to clients* — a loopback value parses fine, boots fine, and then fails every
+ * to clients*, a loopback value parses fine, boots fine, and then fails every
  * upload and every document view in production while the logs look healthy.
  * So prod fails at boot instead. Dev keeps its defaults.
  */
@@ -195,7 +312,7 @@ export function assertDeployableStorage(env: Env): void {
 
   if (LOOPBACK_URL.test(env.API_PUBLIC_URL)) {
     problems.push(
-      `API_PUBLIC_URL="${env.API_PUBLIC_URL}" is a loopback address, so uploads and downloads would be signed for the API's own machine — no browser or phone can reach that. Set the public origin, e.g. https://api.example.com/api/v1`,
+      `API_PUBLIC_URL="${env.API_PUBLIC_URL}" is a loopback address, so uploads and downloads would be signed for the API's own machine. No browser or phone can reach that. Set the public origin, e.g. https://api.example.com/api/v1`,
     );
   }
   if (env.STORAGE_DRIVER === 's3' && LOOPBACK_URL.test(env.S3_ENDPOINT)) {
@@ -227,51 +344,134 @@ export function assertDeployableStorage(env: Env): void {
       `S3_REGION="${env.S3_REGION}" does not match S3_ENDPOINT's region "${endpointRegion}", and Backblaze B2 rejects requests signed for the wrong region. Set S3_REGION=${endpointRegion} or leave it empty to detect it automatically.`,
     );
   }
-  // `STORAGE_DRIVER=local` in prod is NOT fatal — a host can mount a
-  // persistent volume — so StorageService logs the hazard loudly instead.
+  // `STORAGE_DRIVER=local` in prod is NOT fatal, a host can mount a
+  // persistent volume, so StorageService logs the hazard loudly instead.
   if (problems.length > 0) {
     throw new Error(
-      `Storage is not deployable in prod:\n${problems
-        .map((p) => `  - ${p}`)
-        .join('\n')}`,
+      `Storage is not deployable in prod:\n${problems.map((p) => ` - ${p}`).join('\n')}`,
     );
   }
 }
 
 /**
- * Deploy guard for payments. The sandbox rail must never run in production —
+ * Deploy guard for identity. Every setting below is a development convenience
+ * that becomes a full authentication bypass the moment it reaches production:
+ *
+ *  - OTP_DEV_MODE issues the fixed code `OTP_DEV_CODE` instead of a random one,
+ *    so anyone who reads the shipped default can sign in as anybody.
+ *  - SMS_PROVIDER=none marks codes as "sent" without delivering them, so a
+ *    prod deployment would silently leave every borrower unable to verify.
+ *  - DEV_AUTO_VERIFY_TENANTS skips the BOZ review gate, letting unverified
+ *    businesses lend real money.
+ *  - CONSOLE_OTP_FLOW=disabled turned console 2FA off for every role.
+ *  - A wildcard CORS origin lets any site drive an authenticated console.
+ */
+export function assertDeployableAuth(env: Env): void {
+  if (env.NODE_ENV !== 'prod') return;
+  const problems: string[] = [];
+
+  if (env.OTP_DEV_MODE) {
+    problems.push(
+      'OTP_DEV_MODE=true in prod. Every verification code is the fixed dev code. Set OTP_DEV_MODE=false.',
+    );
+  }
+  if (env.SMS_PROVIDER === 'none') {
+    problems.push(
+      'SMS_PROVIDER=none in prod. One-time codes are marked sent but never delivered. Configure africastalking (or another provider) before launch.',
+    );
+  }
+  if (env.DEV_AUTO_VERIFY_TENANTS) {
+    problems.push(
+      'DEV_AUTO_VERIFY_TENANTS=true in prod. Businesses would skip the BOZ verification gate. Set it to false.',
+    );
+  }
+  if (env.CONSOLE_OTP_FLOW === 'disabled') {
+    problems.push(
+      'CONSOLE_OTP_FLOW=disabled in prod. Console two-factor authentication would be off for every lender. Set it to enabled.',
+    );
+  }
+  if (env.CORS_ORIGINS.some((origin) => origin === '*')) {
+    problems.push(
+      'CORS_ORIGINS contains "*". Any website could call the API with a signed-in browser session. List the console origin explicitly.',
+    );
+  }
+  if (env.CORS_ORIGINS.length === 0) {
+    problems.push(
+      'CORS_ORIGINS is empty in prod. The console would be able to call the API from any origin. Set the console origin, e.g. https://console.example.com.',
+    );
+  }
+  if (/^http:\/\//i.test(env.APP_BASE_URL)) {
+    problems.push(
+      `APP_BASE_URL="${env.APP_BASE_URL}" is not https. Invite and reset links would travel in clear text. Set the public https origin.`,
+    );
+  }
+  if (env.PAYMENTS_WEBHOOK_SECRET === 'dev-only-payments-webhook-secret') {
+    problems.push(
+      'PAYMENTS_WEBHOOK_SECRET is the shipped dev value. Anyone could forge a payment webhook. Set a real secret (openssl rand -base64 48).',
+    );
+  }
+  if (problems.length > 0) {
+    throw new Error(
+      `Authentication is not deployable in prod:\n${problems.map((p) => `  - ${p}`).join('\n')}`,
+    );
+  }
+}
+
+/**
+ * Deploy guard for payments. The sandbox rail must never run in production,
  * it would report charges as succeeded without moving any money. And a live
  * deployment must not keep the shipped dev webhook secret, or anyone could
  * forge a "payment succeeded" callback.
  *
  * The one deliberate exception: [PAYMENTS_ALLOW_SANDBOX_IN_PROD] opts a
  * launch/testing deployment into the sandbox knowingly. The webhook-secret
- * rule is NOT waived by it — a forgeable callback is a bug in every mode.
+ * rule is NOT waived by it, a forgeable callback is a bug in every mode.
  */
 export function assertDeployablePayments(env: Env): void {
   if (env.NODE_ENV !== 'prod') return;
   const problems: string[] = [];
-  if (
-    env.PAYMENTS_DRIVER === 'sandbox' &&
-    !env.PAYMENTS_ALLOW_SANDBOX_IN_PROD
-  ) {
+  if (env.PAYMENTS_DRIVER === 'sandbox' && !env.PAYMENTS_ALLOW_SANDBOX_IN_PROD) {
     problems.push(
-      'PAYMENTS_DRIVER=sandbox in prod — the sandbox approves charges without moving money. Set PAYMENTS_DRIVER=live and wire the provider credentials, or set PAYMENTS_ALLOW_SANDBOX_IN_PROD=true to accept the simulation knowingly.',
+      'PAYMENTS_DRIVER=sandbox in prod. The sandbox approves charges without moving money. Set PAYMENTS_DRIVER=live and wire the provider credentials, or set PAYMENTS_ALLOW_SANDBOX_IN_PROD=true to accept the simulation knowingly.',
     );
   }
   if (env.PAYMENTS_WEBHOOK_SECRET === 'dev-only-payments-webhook-secret') {
     problems.push(
-      'PAYMENTS_WEBHOOK_SECRET is the shipped dev value — anyone could forge a payment webhook. Set a real secret (openssl rand -base64 48).',
+      'PAYMENTS_WEBHOOK_SECRET is the shipped dev value. Anyone could forge a payment webhook. Set a real secret (openssl rand -base64 48).',
     );
   }
   // `live` with no rail credentials looks configured and fails every payment at
   // the first request, far from the boot that caused it. Every rail also needs
   // its own webhook secret, or its callbacks are unverifiable and silently dropped.
+  // Lipila. Checked in EVERY mode, not just live: a key set with no callback
+  // URL or no webhook secret looks configured, then either sends the payer's
+  // prompt without a callback or drops every genuine settlement.
+  if (env.LIPILA_API_KEY) {
+    if (!/^https:\/\//i.test(env.LIPILA_BASE_URL)) {
+      problems.push(
+        `LIPILA_BASE_URL="${env.LIPILA_BASE_URL}" is not https. Lipila credentials and payer numbers must not travel in clear text. Use https://api.lipila.dev (sandbox) or https://blz.lipila.io (production).`,
+      );
+    }
+    if (!decodeWebhookKey(env.LIPILA_WEBHOOK_SECRET)) {
+      problems.push(
+        'LIPILA_API_KEY is set but LIPILA_WEBHOOK_SECRET is missing or not a valid base64 key (at least 16 bytes). Without it every Lipila callback is unverifiable and will be ignored. Copy the signing secret from Dashboard > Settings > Webhooks.',
+      );
+    }
+    if (
+      env.NODE_ENV === 'prod' &&
+      (!/^https:\/\//i.test(env.LIPILA_CALLBACK_URL) || LOOPBACK_URL.test(env.LIPILA_CALLBACK_URL))
+    ) {
+      problems.push(
+        `LIPILA_CALLBACK_URL="${env.LIPILA_CALLBACK_URL}" is not a public https URL. Lipila posts settlements there, so a loopback or plain-http value means no payment is ever confirmed. Set it to https://<api-host>/api/v1/payments/webhooks/lipila.`,
+      );
+    }
+  }
   if (env.PAYMENTS_DRIVER === 'live') {
     const rails: Array<[string, string]> = [
       ['MTN MoMo', env.MTN_MOMO_SUBSCRIPTION_KEY],
       ['Airtel Money', env.AIRTEL_MONEY_CLIENT_ID],
       ['Zamtel Kwacha', env.ZAMTEL_KWACHA_API_KEY],
+      ['Lipila', env.LIPILA_API_KEY],
       ['card PSP', env.CARD_PSP_API_KEY],
     ];
     for (const [name, key] of rails) {
@@ -289,22 +489,22 @@ export function assertDeployablePayments(env: Env): void {
     }
     if (rails.every(([, key]) => !key)) {
       problems.push(
-        'PAYMENTS_DRIVER=live but no rail has credentials (MTN_MOMO_SUBSCRIPTION_KEY, AIRTEL_MONEY_CLIENT_ID, ZAMTEL_KWACHA_API_KEY, CARD_PSP_API_KEY are all blank) — every payment would fail. Set at least one, or use PAYMENTS_DRIVER=sandbox.',
+        'PAYMENTS_DRIVER=live but no rail has credentials (LIPILA_API_KEY, MTN_MOMO_SUBSCRIPTION_KEY, AIRTEL_MONEY_CLIENT_ID, ZAMTEL_KWACHA_API_KEY and CARD_PSP_API_KEY are all blank). Every payment would fail. Set at least one, or use PAYMENTS_DRIVER=sandbox.',
       );
     }
   }
   if (problems.length > 0) {
     throw new Error(
-      `Payments is not deployable in prod:\n${problems
-        .map((p) => `  - ${p}`)
-        .join('\n')}`,
+      `Payments is not deployable in prod:\n${problems.map((p) => `  - ${p}`).join('\n')}`,
     );
   }
 }
 
-/** Base URL for a rail by display name — keeps the guard above table-driven. */
+/** Base URL for a rail by display name, keeps the guard above table-driven. */
 function railBaseUrl(env: Env, name: string): string {
   switch (name) {
+    case 'Lipila':
+      return env.LIPILA_BASE_URL;
     case 'MTN MoMo':
       return env.MTN_MOMO_BASE_URL;
     case 'Airtel Money':
@@ -318,6 +518,8 @@ function railBaseUrl(env: Env, name: string): string {
 
 function railWebhookSecret(env: Env, name: string): string {
   switch (name) {
+    case 'Lipila':
+      return env.LIPILA_WEBHOOK_SECRET;
     case 'MTN MoMo':
       return env.MTN_MOMO_WEBHOOK_SECRET;
     case 'Airtel Money':
@@ -330,9 +532,7 @@ function railWebhookSecret(env: Env, name: string): string {
 }
 
 /** Fails fast at boot on any missing/weak config. Pure → unit-testable. */
-export function loadEnv(
-  raw: Record<string, string | undefined> = process.env,
-): Env {
+export function loadEnv(raw: Record<string, string | undefined> = process.env): Env {
   const parsed = envSchema.safeParse(raw);
   if (!parsed.success) {
     const issues = parsed.error.issues
@@ -341,6 +541,7 @@ export function loadEnv(
     throw new Error(`Invalid environment configuration:\n${issues}`);
   }
   assertDeployableStorage(parsed.data);
+  assertDeployableAuth(parsed.data);
   assertDeployablePayments(parsed.data);
   return parsed.data;
 }

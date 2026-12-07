@@ -112,8 +112,7 @@ export class ReportsService {
 
     const outstanding =
       active.totalDue - active.paidAmount + (overdue.totalDue - overdue.paidAmount);
-    const disbursed =
-      active.principal + overdue.principal + cleared.principal;
+    const disbursed = active.principal + overdue.principal + cleared.principal;
     const dueMinor = dueThisMonth._sum.amount ?? 0n;
     const collectedMinor = collectedThisMonth._sum.amount ?? 0n;
 
@@ -139,7 +138,7 @@ export class ReportsService {
       dueThisMonthMinor: dueMinor.toString(),
       collectedThisMonth: minorToKwacha(collectedMinor),
       collectedThisMonthMinor: collectedMinor.toString(),
-      // "Generated from interest" — shown side by side so a lender sees both
+      // "Generated from interest", shown side by side so a lender sees both
       // what the book will earn and what it has actually earned so far.
       interestContracted: minorToKwacha(interestContractedMinor),
       interestContractedMinor: interestContractedMinor.toString(),
@@ -156,9 +155,7 @@ export class ReportsService {
             principalMinor: l.principal.toString(),
             status: l.status,
             createdAt: l.createdAt,
-            profileImageUrl: pf
-              ? await this.storage.presignGet(pf.storageKey, pf.mime)
-              : null,
+            profileImageUrl: pf ? await this.storage.presignGet(pf.storageKey, pf.mime) : null,
           };
         }),
       ),
@@ -286,22 +283,21 @@ export class ReportsService {
    * than summed from the per-tenant calls.
    */
   async platformInterest() {
-    const [loanAgg, repayAgg, loanByTenant, repayByTenant, tenants] =
-      await Promise.all([
-        this.prisma.loan.aggregate({
-          _sum: { principal: true, totalDue: true, feeMinor: true },
-        }),
-        this.prisma.repayment.aggregate({ _sum: { interestMinor: true } }),
-        this.prisma.loan.groupBy({
-          by: ['tenantId'],
-          _sum: { principal: true, totalDue: true, feeMinor: true },
-        }),
-        this.prisma.repayment.groupBy({
-          by: ['tenantId'],
-          _sum: { interestMinor: true },
-        }),
-        this.prisma.tenant.findMany({ select: { id: true, name: true } }),
-      ]);
+    const [loanAgg, repayAgg, loanByTenant, repayByTenant, tenants] = await Promise.all([
+      this.prisma.loan.aggregate({
+        _sum: { principal: true, totalDue: true, feeMinor: true },
+      }),
+      this.prisma.repayment.aggregate({ _sum: { interestMinor: true } }),
+      this.prisma.loan.groupBy({
+        by: ['tenantId'],
+        _sum: { principal: true, totalDue: true, feeMinor: true },
+      }),
+      this.prisma.repayment.groupBy({
+        by: ['tenantId'],
+        _sum: { interestMinor: true },
+      }),
+      this.prisma.tenant.findMany({ select: { id: true, name: true } }),
+    ]);
 
     const contractedMinor = nominalInterestMinor(
       loanAgg._sum.totalDue ?? 0n,
@@ -313,16 +309,10 @@ export class ReportsService {
     const contractBy = new Map(
       loanByTenant.map((r) => [
         r.tenantId,
-        nominalInterestMinor(
-          r._sum.totalDue ?? 0n,
-          r._sum.principal ?? 0n,
-          r._sum.feeMinor ?? 0n,
-        ),
+        nominalInterestMinor(r._sum.totalDue ?? 0n, r._sum.principal ?? 0n, r._sum.feeMinor ?? 0n),
       ]),
     );
-    const collectedBy = new Map(
-      repayByTenant.map((r) => [r.tenantId, r._sum.interestMinor ?? 0n]),
-    );
+    const collectedBy = new Map(repayByTenant.map((r) => [r.tenantId, r._sum.interestMinor ?? 0n]));
 
     const byLender = tenants
       .map((t) => {
@@ -421,10 +411,7 @@ export class ReportsService {
       },
       totalOutstandingMinor: totalOutstanding.toString(),
       par30Minor: par30Minor.toString(),
-      par30Pct:
-        totalOutstanding > 0n
-          ? Number((par30Minor * 10000n) / totalOutstanding) / 100
-          : 0,
+      par30Pct: totalOutstanding > 0n ? Number((par30Minor * 10000n) / totalOutstanding) / 100 : 0,
     };
   }
 }

@@ -16,10 +16,12 @@ import { RedisModule } from './infra/redis.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { PlatformModule } from './modules/admin/platform.module';
 import { AuditModule } from './modules/audit/audit.module';
+import { AuditTrailModule } from './modules/audit-trail/audit-trail.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { ClientsModule } from './modules/clients/clients.module';
 import { ComplianceModule } from './modules/compliance/compliance.module';
+import { DocumentsModule } from './modules/documents/documents.module';
 import { FilesModule } from './modules/files/files.module';
 import { HealthModule } from './modules/health/health.module';
 import { InvitesModule } from './modules/invites/invites.module';
@@ -30,6 +32,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { PaymentsModule } from './modules/payments/payments.module';
 import { PolicyModule } from './modules/policy/policy.module';
 import { ReportsModule } from './modules/reports/reports.module';
+import { RevenueModule } from './modules/revenue/revenue.module';
 import { RiskModule } from './modules/risk/risk.module';
 import { TenantsModule } from './modules/tenants/tenants.module';
 import { TermsModule } from './modules/terms/terms.module';
@@ -63,6 +66,7 @@ const env = loadEnv();
     PrismaModule,
     RedisModule,
     AuditModule,
+    AuditTrailModule,
     AuthModule,
     RiskModule,
     NotificationsModule,
@@ -76,12 +80,14 @@ const env = loadEnv();
     TermsModule,
     StaffModule,
     PolicyModule,
-    PlatformModule, // feature flags — also feeds the root MaintenanceGuard
+    PlatformModule, // feature flags: also feeds the root MaintenanceGuard
     AdminModule,
     BillingModule,
     PaymentsModule,
     ReportsModule,
+    RevenueModule,
     ComplianceModule,
+    DocumentsModule,
     HealthModule,
   ],
   providers: [

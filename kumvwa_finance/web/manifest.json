@@ -1,11 +1,11 @@
 {
-    "name": "kumvwa_finance",
-    "short_name": "kumvwa_finance",
+    "name": "Kumvwa Finance",
+    "short_name": "Kumvwa",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FFFFFF",
+    "theme_color": "#0D2C6E",
+    "description": "Kumvwa Finance — lending for Zambian SACCOs, MFIs and licensed lenders.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

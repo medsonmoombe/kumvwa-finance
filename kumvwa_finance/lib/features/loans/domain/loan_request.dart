@@ -43,7 +43,7 @@ class LoanRequest {
   final DateTime requestedAt;
   final LoanRequestStatus status;
 
-  /// Lender's rejection feedback — always set when rejected.
+  /// Lender's rejection feedback, always set when rejected.
   final String? feedback;
   final DateTime? reviewedAt;
 

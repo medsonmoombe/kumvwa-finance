@@ -1,7 +1,19 @@
-import { IsArray, IsBoolean, IsEmail, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsEmail,
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+
+import { StrongPassword } from '../../../common/decorators/strong-password.decorator';
 
 export class CreateStaffDto {
-  @IsString() @MinLength(2) @MaxLength(120)
+  @IsString()
+  @MinLength(2)
+  @MaxLength(120)
   displayName!: string;
 
   @IsString()
@@ -10,7 +22,7 @@ export class CreateStaffDto {
   @IsEmail()
   email!: string;
 
-  @IsString() @MinLength(8)
+  @StrongPassword()
   password!: string;
 
   @IsString()
@@ -18,18 +30,23 @@ export class CreateStaffDto {
 }
 
 export class UpdateStaffDto {
-  @IsOptional() @IsString()
+  @IsOptional()
+  @IsString()
   roleId?: string;
 
-  @IsOptional() @IsBoolean()
+  @IsOptional()
+  @IsBoolean()
   active?: boolean;
 }
 
 export class CreateRoleDto {
-  @IsString() @MinLength(2) @MaxLength(80)
+  @IsString()
+  @MinLength(2)
+  @MaxLength(80)
   name!: string;
 
-  @IsArray() @IsString({ each: true })
+  @IsArray()
+  @IsString({ each: true })
   permissions!: string[];
 }
 

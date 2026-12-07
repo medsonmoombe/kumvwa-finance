@@ -21,6 +21,14 @@ abstract class PaymentsRepository {
     String? phone,
   });
 
+  /// "Pay interest & extend": the API prices the extension fee from the loan's
+  /// own schedule and moves the due dates only after that fee is actually
+  /// collected. The app never books the fee itself.
+  Future<PaymentIntent> payRollover({
+    required String loanId,
+    PayProvider? provider,
+  });
+
   /// Re-reads an intent, which also asks the provider for its current answer.
   Future<PaymentIntent> status(String intentId);
 
@@ -35,7 +43,7 @@ class ApiPaymentsRepository implements PaymentsRepository {
 
   /// One key per (loan, amount) so a retry after a dropped connection replays
   /// the same intent instead of starting a second charge. The key is dropped as
-  /// soon as we know the outcome — a *refused* request must not be replayed,
+  /// soon as we know the outcome, a *refused* request must not be replayed,
   /// or the borrower's corrected attempt would return the old failure.
   final Map<String, String> _operationKeys = {};
 
@@ -86,6 +94,34 @@ class ApiPaymentsRepository implements PaymentsRepository {
   }
 
   @override
+  Future<PaymentIntent> payRollover({
+    required String loanId,
+    PayProvider? provider,
+  }) async {
+    // One key per loan: a retried tap replays the same intent instead of
+    // charging the extension fee twice.
+    final operation = 'rollover:$loanId';
+    final key = _keyFor(operation);
+    try {
+      final res = await _client.postA(
+        '/payments/intents',
+        data: {
+          'purpose': 'loan_rollover',
+          'loanId': loanId,
+          if (provider != null && provider != PayProvider.bank)
+            'provider': provider.wire,
+        },
+        headers: {'Idempotency-Key': key},
+      );
+      _complete(operation);
+      return PaymentIntent.fromJson(res.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      if (!_isUncertain(e)) _complete(operation);
+      throw ApiException.fromDio(e);
+    }
+  }
+
+  @override
   Future<PaymentIntent> status(String intentId) async {
     try {
       // GET re-syncs against the provider server-side, so this is the call the
@@ -102,10 +138,7 @@ class ApiPaymentsRepository implements PaymentsRepository {
     try {
       final res = await _client.getA(
         '/payments',
-        query: {
-          'purpose': 'loan_repayment',
-          'limit': limit,
-        },
+        query: {'purpose': 'loan_repayment', 'limit': limit},
       );
       final body = res.data as Map<String, dynamic>;
       final items = body['items'] as List<dynamic>? ?? const [];
@@ -133,7 +166,7 @@ final paymentReceiptsProvider = FutureProvider.autoDispose<List<PaymentIntent>>(
 );
 
 /// One intent, kept live while the pay sheet polls it.
-final paymentStatusProvider =
-    FutureProvider.autoDispose.family<PaymentIntent, String>(
+final paymentStatusProvider = FutureProvider.autoDispose
+    .family<PaymentIntent, String>(
       (ref, id) => ref.watch(paymentsRepositoryProvider).status(id),
     );

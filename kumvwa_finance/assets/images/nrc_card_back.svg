@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 202" width="320" height="202" fill="none">
+  <rect x="2" y="2" width="316" height="198" rx="18" fill="#F7FAFF"/>
+  <rect x="2" y="2" width="316" height="198" rx="18" stroke="#C9D8EE" stroke-width="3"/>
+  <path d="M2 20a18 18 0 0 1 18-18h280a18 18 0 0 1 18 18v22H2V20Z" fill="#0A1C3A"/>
+  <rect x="20" y="15" width="72" height="9" rx="4.5" fill="#F4C24C"/>
+  <rect x="20" y="29" width="46" height="5" rx="2.5" fill="#FFF" opacity=".55"/>
+  <!-- Magnetic stripe -->
+  <rect x="2" y="52" width="316" height="20" fill="#0A1C3A" opacity=".82"/>
+  <!-- Fingerprint -->
+  <g stroke="#9FBBE4" stroke-width="3" stroke-linecap="round" fill="none">
+    <path d="M44 118c0-13 9-22 21-22s21 9 21 22"/>
+    <path d="M51 120c0-8 6-15 14-15s14 7 14 15"/>
+    <path d="M58 122c0-4 3-7 7-7s7 3 7 7"/>
+  </g>
+  <!-- Data block -->
+  <rect x="104" y="86" width="112" height="9" rx="4.5" fill="#C6D8F2"/>
+  <rect x="104" y="105" width="86" height="7" rx="3.5" fill="#DCE7F7"/>
+  <rect x="104" y="121" width="98" height="7" rx="3.5" fill="#DCE7F7"/>
+  <rect x="104" y="137" width="70" height="7" rx="3.5" fill="#DCE7F7"/>
+  <!-- Barcode -->
+  <g fill="#0A1C3A" opacity=".8">
+    <rect x="232" y="88" width="4" height="56" rx="1"/>
+    <rect x="240" y="88" width="2" height="56" rx="1"/>
+    <rect x="246" y="88" width="5" height="56" rx="1"/>
+    <rect x="255" y="88" width="2" height="56" rx="1"/>
+    <rect x="261" y="88" width="4" height="56" rx="1"/>
+    <rect x="269" y="88" width="2" height="56" rx="1"/>
+    <rect x="275" y="88" width="5" height="56" rx="1"/>
+    <rect x="284" y="88" width="2" height="56" rx="1"/>
+    <rect x="290" y="88" width="4" height="56" rx="1"/>
+  </g>
+  <rect x="20" y="166" width="280" height="8" rx="4" fill="#E6EEFA"/>
+</svg>

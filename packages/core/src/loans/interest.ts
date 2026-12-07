@@ -69,3 +69,22 @@ export function interestPaidOnInstallment(
   const share = (interestMinor * paid) / amountMinor;
   return share >= interestMinor ? interestMinor : share;
 }
+
+/**
+ * Interest a loan may still recognise: what it contracted to charge minus what
+ * earlier rows already booked. Never negative.
+ *
+ * Needed because a rollover fee is recognised twice by the schedule: it is
+ * booked as its own repayment row AND folded into the installment (a bullet
+ * loan grows both its amount and its interest by the fee). The next payment's
+ * pro-rata delta then claims that fee again, which pushed "interest collected"
+ * above "interest booked" — a contradiction no report can explain. Capping the
+ * delta at what is still unbooked keeps the two equal at most.
+ */
+export function remainingInterestMinor(
+  contractedMinor: bigint,
+  bookedMinor: bigint,
+): bigint {
+  const left = contractedMinor - bookedMinor;
+  return left > 0n ? left : 0n;
+}

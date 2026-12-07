@@ -12,6 +12,8 @@ ClientProfile profile({
   String? incomeBand = 'b1001_3000',
   String? kinName = 'Jane',
   String? kinPhone = '0965550001',
+  String? kin2Name = 'John',
+  String? kin2Phone = '0975550002',
 }) => ClientProfile(
   fullName: 'Test Borrower',
   phone: '0972000000',
@@ -22,6 +24,8 @@ ClientProfile profile({
   incomeBand: incomeBand,
   kinName: kinName,
   kinPhone: kinPhone,
+  kin2Name: kin2Name,
+  kin2Phone: kin2Phone,
   profilePercent: 100,
   complete: true,
 );
@@ -96,6 +100,8 @@ void main() {
           incomeBand: null,
           kinName: null,
           kinPhone: null,
+          kin2Name: null,
+          kin2Phone: null,
         ),
       );
       // An unknown employment status makes the sector inapplicable, so it is
@@ -107,6 +113,8 @@ void main() {
         RegistrationField.incomeBand,
         RegistrationField.kinName,
         RegistrationField.kinPhone,
+        RegistrationField.kin2Name,
+        RegistrationField.kin2Phone,
       ]);
       expect(missing, [
         for (final f in RegistrationField.values)

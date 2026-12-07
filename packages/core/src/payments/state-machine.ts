@@ -23,8 +23,13 @@ export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export const PAYMENT_PURPOSES = [
   'loan_repayment',
   'loan_disbursement',
+  'loan_rollover',
   'client_slots',
   'invoice',
+  /** Lender funds their own wallet from their registered number. */
+  'wallet_topup',
+  /** Lender withdraws wallet funds to their verified settlement number. */
+  'wallet_withdrawal',
   'other',
 ] as const;
 export type PaymentPurpose = (typeof PAYMENT_PURPOSES)[number];
@@ -37,6 +42,13 @@ export const PAYMENT_PROVIDERS = [
   'airtel_money',
   'zamtel_kwacha',
   'card_psp',
+  /**
+   * Lipila: one aggregator rail that collects from and pays out to every
+   * Zambian mobile wallet. It is a single provider rather than a per-network
+   * one, so a payer keeps their own network and Kumvwa keeps one merchant
+   * balance and one webhook contract.
+   */
+  'lipila',
   'sandbox',
 ] as const;
 export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[number];
@@ -85,9 +97,23 @@ export function isSettled(status: PaymentStatus): boolean {
   return status === 'succeeded' || status === 'partially_refunded';
 }
 
+/** Purposes that move money between a lender's wallet and a mobile number. */
+export const WALLET_PURPOSES = ['wallet_topup', 'wallet_withdrawal'] as const;
+export type WalletPurpose = (typeof WALLET_PURPOSES)[number];
+
+/** True when a purpose moves money for a lender's own wallet. */
+export function isWalletPurpose(purpose: string): purpose is WalletPurpose {
+  return purpose === 'wallet_topup' || purpose === 'wallet_withdrawal';
+}
+
 /** Providers that must be pushed to a phone number (they have no card rail). */
 export function requiresPhone(provider: PaymentProvider): boolean {
-  return provider === 'mtn_momo' || provider === 'airtel_money' || provider === 'zamtel_kwacha';
+  return (
+    provider === 'mtn_momo' ||
+    provider === 'airtel_money' ||
+    provider === 'zamtel_kwacha' ||
+    provider === 'lipila'
+  );
 }
 
 /**

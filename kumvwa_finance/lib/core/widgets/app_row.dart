@@ -27,7 +27,7 @@ class AppRow extends StatelessWidget {
   final Widget? trailing;
   final VoidCallback? onTap;
 
-  /// False on the final row of a list — the mockup drops the last border.
+  /// False on the final row of a list, the mockup drops the last border.
   final bool showDivider;
 
   /// Renders the title in the heavier row weight used where the title is the
@@ -105,7 +105,7 @@ class AppMenuRow extends StatelessWidget {
   final VoidCallback? onTap;
   final Widget? leading;
 
-  /// Right-hand secondary text — a count, a handle. Sits before the chevron.
+  /// Right-hand secondary text, a count, a handle. Sits before the chevron.
   final String? value;
 
   final bool showChevron;
@@ -153,7 +153,7 @@ class AppMenuRow extends StatelessWidget {
   }
 }
 
-/// A tappable card that offers the user a choice — the mockup's role cards.
+/// A tappable card that offers the user a choice, the mockup's role cards.
 ///
 /// Built from a large round illustration, a title and a sentence, with a
 /// chevron. Two of these stacked is a decision; one is an advertisement.

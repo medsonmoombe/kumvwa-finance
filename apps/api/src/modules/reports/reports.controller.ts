@@ -30,7 +30,7 @@ export class ReportsController {
   }
 
   /**
-   * `@Res` deliberately bypasses Nest's serializer — this endpoint emits raw
+   * `@Res` deliberately bypasses Nest's serializer, this endpoint emits raw
    * CSV, and must not be JSON-wrapped or intercepted.
    */
   @Get('loans.csv')
@@ -38,10 +38,7 @@ export class ReportsController {
     const csv = await this.reports.loansCsv(u.tenantId!);
     const stamp = new Date().toISOString().slice(0, 10);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="kumvwa-loans-${stamp}.csv"`,
-    );
+    res.setHeader('Content-Disposition', `attachment; filename="kumvwa-loans-${stamp}.csv"`);
     res.send(csv);
   }
 }

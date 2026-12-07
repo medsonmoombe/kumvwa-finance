@@ -4,10 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:kumvwa_finance/core/widgets/success_screen.dart';
 
 class OrgRegistrationSuccessScreen extends StatelessWidget {
-  const OrgRegistrationSuccessScreen({
-    super.key,
-    required this.businessName,
-  });
+  const OrgRegistrationSuccessScreen({super.key, required this.businessName});
 
   final String businessName;
 
@@ -18,7 +15,7 @@ class OrgRegistrationSuccessScreen extends StatelessWidget {
         child: SuccessScreen(
           title: 'Organisation Registered',
           subtitle:
-              'Your application is under review. We\'ll notify you once approved — usually within 1–2 business days.',
+              'Your application is under review. We\'ll notify you once approved. Usually within1 to 2 business days.',
           checks: [
             SuccessCheckRow(
               title: businessName,

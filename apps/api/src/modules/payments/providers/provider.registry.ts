@@ -1,9 +1,10 @@
 import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
-import type { PaymentProvider } from '@kumvwa/core';
+import { providerFromPhone, type PaymentProvider } from '@kumvwa/core';
 
 import { ENV, type Env } from '../../../config/env';
 import { AirtelMoneyProvider } from './airtel.provider';
 import { CardPspProvider } from './card.provider';
+import { LipilaProvider } from './lipila.provider';
 import { MtnMomoProvider } from './mtn-momo.provider';
 import type { PaymentProviderAdapter } from './provider.interface';
 import { SandboxProvider } from './sandbox.provider';
@@ -27,13 +28,14 @@ export class PaymentProviderRegistry {
   constructor(
     @Inject(ENV) private readonly env: Env,
     private readonly sandbox: SandboxProvider,
+    lipila: LipilaProvider,
     mtn: MtnMomoProvider,
     airtel: AirtelMoneyProvider,
     zamtel: ZamtelKwachaProvider,
     card: CardPspProvider,
   ) {
     this.live = new Map(
-      [mtn, airtel, zamtel, card]
+      [lipila, mtn, airtel, zamtel, card]
         .filter((a) => a.isConfigured())
         .map((a) => [a.name, a] as const),
     );
@@ -44,6 +46,23 @@ export class PaymentProviderRegistry {
     return this.env.PAYMENTS_DRIVER === 'sandbox'
       ? ['sandbox']
       : ([...this.live.keys()] as PaymentProvider[]);
+  }
+
+  /**
+   * Which rail should actually carry this payment.
+   *
+   * Lipila is an aggregator: when it is configured it covers MTN, Airtel and
+   * Zamtel with one contract, so it becomes the mobile-money rail regardless of
+   * which network the payer happens to be on. A card request is never routed to
+   * it, and the per-network drivers still win in deployments that contract them
+   * directly (i.e. Lipila unconfigured).
+   */
+  resolve(hint: PaymentProvider | undefined, phone: string | null | undefined): PaymentProvider {
+    if (this.env.PAYMENTS_DRIVER === 'sandbox') {
+      return hint ?? providerFromPhone(phone ?? '');
+    }
+    if (hint !== 'card_psp' && this.live.has('lipila')) return 'lipila';
+    return hint ?? providerFromPhone(phone ?? '');
   }
 
   get(provider: PaymentProvider): PaymentProviderAdapter {

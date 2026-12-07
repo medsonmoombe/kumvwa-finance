@@ -4,48 +4,86 @@ import { useNavigate } from 'react-router-dom';
 
 import { Avatar, Badge, ErrorBox, Spinner, inputCls } from '../../components/ui';
 import {
-  AppTable, Drawer, Field, PageActionBar, Pill,
-  StatBand, StatBandSkeleton, type Column,
+  AppTable,
+  Drawer,
+  Field,
+  PageActionBar,
+  Pill,
+  StatBand,
+  StatBandSkeleton,
+  type Column,
 } from '../../components/kit';
 import { api, apiError, clientLimitMessage, isClientLimit } from '../../lib/api';
 import { CapacityBanner } from './CapacityBanner';
 import { useLenderCapacity } from './useLenderCapacity';
 
 interface ClientRow {
-  id: string; name: string; nrcMasked: string | null; phone: string;
-  status: string; lendersCount: number; activeLoans: number;
-  overdueLoans: number; totalLoans: number; linkedAt: string;
+  id: string;
+  name: string;
+  nrcMasked: string | null;
+  phone: string;
+  status: string;
+  lendersCount: number;
+  activeLoans: number;
+  overdueLoans: number;
+  totalLoans: number;
+  linkedAt: string;
 }
 
+/** One page of the book plus the totals the tiles show. */
+interface ClientPage {
+  items: ClientRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  stats: { clients: number; activeLoans: number; overdueLoans: number; totalLoans: number };
+}
+
+const PAGE_SIZE = 25;
+
 export function ClientsPage() {
-  const [items, setItems] = useState<ClientRow[] | null>(null);
+  const [data, setData] = useState<ClientPage | null>(null);
+  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('');
   const [error, setError] = useState('');
   const [inviting, setInviting] = useState(false);
   const [capacity, reloadCapacity] = useLenderCapacity();
   const nav = useNavigate();
 
-  const load = useCallback((q = '') => {
-    api.get<{ items: ClientRow[] }>('/clients', { params: q ? { q } : {} })
-      .then((r) => setItems(r.data.items))
-      .catch(() => setError('Could not load clients'));
-  }, []);
+  // The server pages this list: the console only ever holds one page, so a
+  // lender with thousands of borrowers costs the same to browse as one with
+  // ten. The filter runs server-side too, otherwise it would only narrow the
+  // page that happens to be loaded.
+  const load = useCallback(async () => {
+    try {
+      setError('');
+      const r = await api.get<ClientPage>('/clients', {
+        params: {
+          page,
+          pageSize: PAGE_SIZE,
+          ...(query ? { q: query } : {}),
+          ...(filter ? { filter } : {}),
+        },
+      });
+      setData(r.data);
+    } catch {
+      setError('Could not load clients');
+    }
+  }, [page, query, filter]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  const overdue = items?.reduce((s, c) => s + c.overdueLoans, 0) ?? 0;
-  const active  = items?.reduce((s, c) => s + c.activeLoans, 0) ?? 0;
-  const total   = items?.reduce((s, c) => s + c.totalLoans, 0) ?? 0;
-
-  const visible = filter === 'overdue'
-    ? (items?.filter((c) => c.overdueLoans > 0) ?? null)
-    : filter === 'active'
-      ? (items?.filter((c) => c.activeLoans > 0) ?? null)
-      : items;
+  const rows = data?.items ?? null;
+  const stats = data?.stats;
 
   const columns: Array<Column<ClientRow>> = [
     {
-      key: 'name', header: 'Client', width: '32%',
+      key: 'name',
+      header: 'Client',
+      width: '32%',
       render: (c) => (
         <div className="flex items-center gap-2.5">
           <Avatar name={c.name} size={28} />
@@ -59,11 +97,13 @@ export function ClientsPage() {
       ),
     },
     {
-      key: 'phone', header: 'Phone',
+      key: 'phone',
+      header: 'Phone',
       render: (c) => <span className="tabular-nums text-ink-muted">{c.phone}</span>,
     },
     {
-      key: 'loans', header: 'Loans',
+      key: 'loans',
+      header: 'Loans',
       render: (c) => (
         <span className="tabular-nums">
           {c.totalLoans}
@@ -74,13 +114,17 @@ export function ClientsPage() {
       ),
     },
     {
-      key: 'lenders', header: 'Lenders',
+      key: 'lenders',
+      header: 'Lenders',
       render: (c) => <span className="tabular-nums text-ink-2">{c.lendersCount}</span>,
     },
     {
-      key: 'status', header: 'Status',
+      key: 'status',
+      header: 'Status',
       render: (c) => (
-        <Badge color={c.status === 'active' ? 'green' : 'red'} dot>{c.status}</Badge>
+        <Badge color={c.status === 'active' ? 'green' : 'red'} dot>
+          {c.status}
+        </Badge>
       ),
     },
   ];
@@ -89,7 +133,9 @@ export function ClientsPage() {
     <div>
       <PageActionBar
         title="Clients"
-        sub={items ? `${items.length} linked borrowers · deduplicated by NRC platform-wide` : undefined}
+        sub={
+          data ? `${data.total} linked borrowers · deduplicated by NRC platform-wide` : undefined
+        }
         actions={
           <Pill onClick={() => setInviting(true)}>
             <FiPlus size={11} /> Invite Client
@@ -97,14 +143,18 @@ export function ClientsPage() {
         }
       />
 
-      {items ? (
+      {stats ? (
         <StatBand
           cols={4}
           items={[
-            { label: 'Total clients', value: String(items.length) },
-            { label: 'Active loans', value: String(active), color: '#2E7D32' },
-            { label: 'Overdue loans', value: String(overdue), color: overdue > 0 ? '#C02828' : undefined },
-            { label: 'Total loans', value: String(total) },
+            { label: 'Total clients', value: String(stats.clients) },
+            { label: 'Active loans', value: String(stats.activeLoans), color: '#2E7D32' },
+            {
+              label: 'Overdue loans',
+              value: String(stats.overdueLoans),
+              color: stats.overdueLoans > 0 ? '#C02828' : undefined,
+            },
+            { label: 'Total loans', value: String(stats.totalLoans) },
           ]}
         />
       ) : (
@@ -113,23 +163,34 @@ export function ClientsPage() {
 
       <CapacityBanner state={capacity} />
 
-      {error && <div className="mb-3"><ErrorBox message={error} /></div>}
+      {error && (
+        <div className="mb-3">
+          <ErrorBox message={error} />
+        </div>
+      )}
 
       <AppTable
         columns={columns}
-        rows={visible}
-        onSearch={(q) => load(q)}
+        rows={rows}
+        onSearch={(q) => {
+          setQuery(q);
+          setPage(1);
+        }}
+        pagination={{ page, pageSize: PAGE_SIZE, total: data?.total ?? 0, onPageChange: setPage }}
         filters={[
           { value: '', label: 'All' },
           { value: 'active', label: 'Active loans' },
           { value: 'overdue', label: 'Overdue' },
         ]}
         activeFilter={filter}
-        onFilterChange={setFilter}
-        onRefresh={() => load()}
+        onFilterChange={(v) => {
+          setFilter(v);
+          setPage(1);
+        }}
+        onRefresh={() => void load()}
         onRowClick={(c) => nav(`/clients/${c.id}`)}
         empty="No clients yet. Invite your first borrower."
-        pageSize={25}
+        pageSize={PAGE_SIZE}
       />
 
       <Drawer
@@ -140,8 +201,8 @@ export function ClientsPage() {
       >
         <InviteForm
           onDone={() => {
-            setItems(null);
-            load();
+            setData(null);
+            void load();
             reloadCapacity();
           }}
         />
@@ -163,12 +224,15 @@ export function InviteForm({ onDone }: { onDone: () => void }) {
   const [copied, setCopied] = useState('');
 
   async function create() {
-    setBusy(true); setError(''); setLimit(null);
+    setBusy(true);
+    setError('');
+    setLimit(null);
     try {
-      const res = await api.post<{ code: string; token: string; link: string }>(
-        '/invites',
-        { clientName: name, phone, email },
-      );
+      const res = await api.post<{ code: string; token: string; link: string }>('/invites', {
+        clientName: name,
+        phone,
+        email,
+      });
       setInvite({ code: res.data.code ?? res.data.token, link: res.data.link });
       onDone();
     } catch (e) {
@@ -232,7 +296,7 @@ export function InviteForm({ onDone }: { onDone: () => void }) {
         </div>
 
         <p className="text-[10.5px] text-ink-muted">
-          Share via WhatsApp for now — SMS activates with provider keys.
+          Share via WhatsApp for now: SMS activates with provider keys.
         </p>
       </div>
     );
@@ -254,8 +318,8 @@ export function InviteForm({ onDone }: { onDone: () => void }) {
       )}
 
       <p className="text-[11.5px] text-ink-muted">
-        The client receives an invite code to redeem in the Kumvwa app.
-        They complete their profile and appear in your clients list.
+        The client receives an invite code to redeem in the Kumvwa app. They complete their profile
+        and appear in your clients list.
       </p>
 
       <Field label="Client full name" required>
@@ -292,10 +356,7 @@ export function InviteForm({ onDone }: { onDone: () => void }) {
       {error && <ErrorBox message={error} />}
 
       <div className="flex justify-end gap-2 border-t border-line pt-3">
-        <Pill
-          disabled={busy || !name.trim() || !phone.trim() || !email.trim()}
-          onClick={create}
-        >
+        <Pill disabled={busy || !name.trim() || !phone.trim() || !email.trim()} onClick={create}>
           {busy ? <Spinner className="border-white" /> : 'Create Invite Code'}
         </Pill>
       </div>

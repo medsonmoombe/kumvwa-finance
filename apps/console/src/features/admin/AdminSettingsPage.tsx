@@ -4,7 +4,12 @@ import { FiAlertTriangle, FiCheck, FiRotateCcw } from 'react-icons/fi';
 
 import { Badge, ErrorBox, inputCls } from '../../components/ui';
 import {
-  ConfirmDialog, ListSkeleton, PageActionBar, PageTabs, Pill, SearchInput,
+  ConfirmDialog,
+  ListSkeleton,
+  PageActionBar,
+  PageTabs,
+  Pill,
+  SearchInput,
 } from '../../components/kit';
 import { api, apiError } from '../../lib/api';
 import { PlatformTermsEditor } from './PlatformTermsEditor';
@@ -27,7 +32,10 @@ interface SettingItem {
   enforced: boolean;
 }
 
-interface SettingsResponse { items: SettingItem[]; groups: readonly string[] }
+interface SettingsResponse {
+  items: SettingItem[];
+  groups: readonly string[];
+}
 
 const TABS = [
   { id: 'settings', label: 'Platform Settings' },
@@ -65,7 +73,9 @@ export function AdminSettingsPage() {
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const items = data?.items ?? [];
   const overrides = items.filter((i) => !i.isDefault).length;
@@ -74,7 +84,10 @@ export function AdminSettingsPage() {
     const order = data?.groups ?? [];
     const present = new Set(items.map((i) => i.group));
     // An unknown group still renders, so a new catalogue entry never goes missing.
-    return [...order.filter((g) => present.has(g)), ...[...present].filter((g) => !order.includes(g))];
+    return [
+      ...order.filter((g) => present.has(g)),
+      ...[...present].filter((g) => !order.includes(g)),
+    ];
   }, [data, items]);
 
   const dirtyKeys = useMemo(
@@ -88,33 +101,50 @@ export function AdminSettingsPage() {
   }
 
   async function save(key: string) {
-    setBusy(key); setError(''); setFlash('');
+    setBusy(key);
+    setError('');
+    setFlash('');
     try {
       await api.put(`/admin/settings/${key}`, { key, value: drafts[key] });
       setFlash(`Saved ${key}. Takes effect within a few seconds.`);
       await load();
-    } catch (e) { setError(apiError(e)); }
-    finally { setBusy(''); }
+    } catch (e) {
+      setError(apiError(e));
+    } finally {
+      setBusy('');
+    }
   }
 
   async function resetAll() {
-    setBusy('all'); setError(''); setFlash('');
+    setBusy('all');
+    setError('');
+    setFlash('');
     try {
       await api.post('/admin/settings/restore');
       setFlash('All settings restored to their defaults.');
       await load();
-    } catch (e) { setError(apiError(e)); }
-    finally { setBusy(''); setConfirm(null); }
+    } catch (e) {
+      setError(apiError(e));
+    } finally {
+      setBusy('');
+      setConfirm(null);
+    }
   }
 
   async function resetOne(key: string) {
-    setBusy(key); setError(''); setFlash('');
+    setBusy(key);
+    setError('');
+    setFlash('');
     try {
       await api.delete(`/admin/settings/${key}`);
       setFlash(`${key} restored to its default.`);
       await load();
-    } catch (e) { setError(apiError(e)); }
-    finally { setBusy(''); setConfirm(null); }
+    } catch (e) {
+      setError(apiError(e));
+    } finally {
+      setBusy('');
+      setConfirm(null);
+    }
   }
 
   const needle = q.trim().toLowerCase();
@@ -135,11 +165,7 @@ export function AdminSettingsPage() {
                 {dirtyKeys.length} unsaved
               </span>
             )}
-            <Pill
-              tone="ghost"
-              onClick={() => void load()}
-              disabled={loading || busy !== ''}
-            >
+            <Pill tone="ghost" onClick={() => void load()} disabled={loading || busy !== ''}>
               {loading ? 'Loading…' : 'Refresh'}
             </Pill>
             <Pill
@@ -161,7 +187,11 @@ export function AdminSettingsPage() {
         />
       </div>
 
-      {error && <div className="mb-3"><ErrorBox message={error} /></div>}
+      {error && (
+        <div className="mb-3">
+          <ErrorBox message={error} />
+        </div>
+      )}
       {flash && (
         <div className="mb-3 flex items-center gap-2 rounded-[3px] border border-emerald-200 bg-accent-50 px-3 py-2 text-[11.5px] font-semibold text-accent-700">
           <FiCheck size={12} /> {flash}
@@ -188,7 +218,8 @@ export function AdminSettingsPage() {
                 const rows = items.filter((i) => i.group === group);
                 const visible = needle
                   ? rows.filter((i) =>
-                      `${i.key} ${i.label} ${i.help ?? ''}`.toLowerCase().includes(needle))
+                      `${i.key} ${i.label} ${i.help ?? ''}`.toLowerCase().includes(needle),
+                    )
                   : rows;
                 if (!visible.length) return null;
 
@@ -255,9 +286,7 @@ export function AdminSettingsPage() {
               })}
 
               {!items.length && (
-                <p className="p-6 text-center text-[12px] text-ink-muted">
-                  No settings available.
-                </p>
+                <p className="p-6 text-center text-[12px] text-ink-muted">No settings available.</p>
               )}
             </div>
           )}
@@ -290,7 +319,9 @@ export function AdminSettingsPage() {
  * string rather than silently writing a value the API would coerce.
  */
 function SettingEditor({
-  item, value, onChange,
+  item,
+  value,
+  onChange,
 }: {
   item: SettingItem;
   value: SettingValue;
@@ -321,7 +352,9 @@ function SettingEditor({
         onChange={(e) => onChange(e.target.value)}
       >
         {(item.options ?? []).map((o) => (
-          <option key={o} value={o}>{o}</option>
+          <option key={o} value={o}>
+            {o}
+          </option>
         ))}
       </select>
     );

@@ -4,9 +4,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:kumvwa_finance/core/network/api_client.dart';
+import 'package:kumvwa_finance/core/util/app_log.dart';
 
 /// Registers the FCM token with the backend. Fully guarded: without Firebase
 /// config files this logs once and the app runs normally (in-app notifications
@@ -16,23 +15,28 @@ class PushService {
 
   static bool _loggedMissing = false;
 
-  /// [container] is the app's own graph (see main.dart) so the POST rides
-  /// the same authenticated ApiClient the rest of the app uses.
-  static Future<void> init(ProviderContainer container) async {
+  /// Cheap to call repeatedly — the first successful attempt wins, and the
+  /// callers are the post-first-frame hook plus the post-sign-in hook.
+  static bool _started = false;
+
+  /// [client] is the app's own authenticated ApiClient, so the device POST
+  /// rides the same bearer token as the rest of the app.
+  static Future<void> init(ApiClient client) async {
+    if (_started) return;
+    _started = true;
+
     try {
       if (Firebase.apps.isEmpty) await Firebase.initializeApp();
     } catch (_) {
       if (!_loggedMissing && kDebugMode) {
         _loggedMissing = true;
-        debugPrint('PushService: Firebase not configured, push disabled (dev)');
+        debugLog('PushService: Firebase not configured, push disabled (dev)');
       }
       return;
     }
 
     final messaging = FirebaseMessaging.instance;
     await messaging.requestPermission(provisional: true);
-
-    final client = container.read(apiClientProvider);
 
     Future<void> register(String token) async {
       try {

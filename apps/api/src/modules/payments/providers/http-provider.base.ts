@@ -1,4 +1,5 @@
 import { ServiceUnavailableException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import type { PaymentProvider } from '@kumvwa/core';
 
 import type {
@@ -139,6 +140,10 @@ export abstract class HttpProviderAdapter implements PaymentProviderAdapter {
    * the delivery as unverified and moves on, so a rail whose secret was never
    * set cannot be used to inject a "paid" verdict by replaying a body signed in
    * another environment.
+   *
+   * The event id is derived from the raw body, never left blank. A blank id
+   * made every callback for a provider dedupe against the same `(provider, '')`
+   * row, so the first (even forged) delivery permanently silenced that rail.
    */
   verifyWebhook(
     raw: Buffer,
@@ -148,6 +153,43 @@ export abstract class HttpProviderAdapter implements PaymentProviderAdapter {
     const ok =
       secret.length > 0 &&
       verifySignature(secret, raw, headerValue(headers, 'x-payments-signature'));
-    return { ok, eventId: '', status: 'succeeded', raw: {} };
+
+    let body: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = JSON.parse(raw.toString('utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        body = parsed as Record<string, unknown>;
+      }
+    } catch {
+      body = {};
+    }
+
+    const str = (v: unknown): string | undefined =>
+      typeof v === 'string' && v.length > 0 ? v : undefined;
+
+    const rawStatus = str(body['status']);
+    const status: WebhookVerdict['status'] =
+      rawStatus === 'failed' || rawStatus === 'refunded' ? rawStatus : 'succeeded';
+
+    // Only a value that explicitly names minor units is compared. A provider's
+    // decimal "amount" field has different units per rail, and guessing wrong
+    // would reject every legitimate callback.
+    const rawAmount = body['amountMinor'] ?? body['amount_minor'];
+    let amountMinor: bigint | undefined;
+    if (typeof rawAmount === 'number' && Number.isSafeInteger(rawAmount) && rawAmount >= 0) {
+      amountMinor = BigInt(rawAmount);
+    } else if (typeof rawAmount === 'string' && /^\d+$/.test(rawAmount)) {
+      amountMinor = BigInt(rawAmount);
+    }
+
+    return {
+      ok,
+      eventId: createHash('sha256').update(raw).digest('hex'),
+      reference: str(body['reference']) ?? str(body['intentReference']),
+      providerRef: str(body['providerRef']) ?? str(body['provider_reference']),
+      status,
+      amountMinor,
+      raw: body,
+    };
   }
 }

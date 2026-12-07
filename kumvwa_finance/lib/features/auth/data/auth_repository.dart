@@ -17,8 +17,8 @@ class AuthException implements Exception {
 
 class LenderSignInResult {
   const LenderSignInResult.session(this.session)
-      : preToken = null,
-        devCode = null;
+    : preToken = null,
+      devCode = null;
   const LenderSignInResult.otp(this.preToken, {this.devCode}) : session = null;
 
   final UserSession? session;
@@ -33,9 +33,44 @@ abstract class AuthRepository {
 
   Future<UserSession> login({required String phone, required String password});
 
-  Future<LenderSignInResult> loginLender({required String email, required String password});
-  Future<UserSession> verifyLenderOtp({required String preToken, required String code});
+  Future<LenderSignInResult> loginLender({
+    required String email,
+    required String password,
+  });
+  Future<UserSession> verifyLenderOtp({
+    required String preToken,
+    required String code,
+  });
   Future<UserSession> redeemLenderAccessCode(String code);
+
+  /// Starts password recovery for a borrower (phone) or a lender (email).
+  ///
+  /// The API answers identically whether or not the account exists, so a
+  /// successful call is not proof that anything was sent. Returns a
+  /// development-only code when the server echoes one, otherwise null.
+  Future<String?> requestPasswordReset({String? phone, String? email});
+
+  /// Exchanges a borrower's SMS code for the token [resetPassword] needs.
+  ///
+  /// Lender recovery emails the code itself, so it goes straight to
+  /// [resetPassword] and never calls this.
+  Future<String> verifyPasswordResetCode({
+    required String phone,
+    required String code,
+  });
+
+  /// Sets a new password after proof of identity.
+  ///
+  /// The server revokes every refresh token for the account, so the caller
+  /// must send the user back to sign in rather than pretending they are
+  /// still logged in somewhere.
+  Future<void> resetPassword({
+    String? phone,
+    String? email,
+    String? code,
+    String? otpToken,
+    required String newPassword,
+  });
 
   Future<void> logout();
 
@@ -47,7 +82,7 @@ abstract class AuthRepository {
   Future<UserSession?> refreshProfileImage();
 }
 
-// ---------- MOCK — swap for ApiAuthRepository when the backend exists ----------
+// ---------- MOCK, swap for ApiAuthRepository when the backend exists ----------
 
 class MockAuthRepository implements AuthRepository {
   MockAuthRepository(this._tokenStore);
@@ -97,7 +132,7 @@ class MockAuthRepository implements AuthRepository {
       p = p.substring(3);
     }
     // Zambian mobile numbers are 9 digits national, 10 with the trunk 0.
-    // Only mobile prefixes (97/96/95) gain the trunk 0 — the +260 prefix is
+    // Only mobile prefixes (97/96/95) gain the trunk 0, the +260 prefix is
     // preselected in the phone field, so users naturally type "971234567".
     if (p.length == 9 && RegExp(r'^[97]').hasMatch(p)) p = '0$p';
     return p;
@@ -125,18 +160,62 @@ class MockAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<LenderSignInResult> loginLender({required String email, required String password}) async {
-    throw const AuthException('Lender sign-in requires the live Kumvwa service.');
+  Future<LenderSignInResult> loginLender({
+    required String email,
+    required String password,
+  }) async {
+    throw const AuthException(
+      'Lender sign-in requires the live Kumvwa service.',
+    );
   }
 
   @override
-  Future<UserSession> verifyLenderOtp({required String preToken, required String code}) async {
-    throw const AuthException('Lender sign-in requires the live Kumvwa service.');
+  Future<UserSession> verifyLenderOtp({
+    required String preToken,
+    required String code,
+  }) async {
+    throw const AuthException(
+      'Lender sign-in requires the live Kumvwa service.',
+    );
   }
 
   @override
   Future<UserSession> redeemLenderAccessCode(String code) async {
-    throw const AuthException('Lender sign-in requires the live Kumvwa service.');
+    throw const AuthException(
+      'Lender sign-in requires the live Kumvwa service.',
+    );
+  }
+
+  // Recovery is deliberately not simulated. A mock that "resets" a password
+  // it cannot persist would teach a borrower a flow that does not exist.
+  @override
+  Future<String?> requestPasswordReset({String? phone, String? email}) async {
+    throw const AuthException(
+      'Password reset requires the live Kumvwa service.',
+    );
+  }
+
+  @override
+  Future<String> verifyPasswordResetCode({
+    required String phone,
+    required String code,
+  }) async {
+    throw const AuthException(
+      'Password reset requires the live Kumvwa service.',
+    );
+  }
+
+  @override
+  Future<void> resetPassword({
+    String? phone,
+    String? email,
+    String? code,
+    String? otpToken,
+    required String newPassword,
+  }) async {
+    throw const AuthException(
+      'Password reset requires the live Kumvwa service.',
+    );
   }
 
   @override
@@ -166,8 +245,11 @@ UserSession sessionFromUser(
     phone: user['phone'] as String? ?? '',
     role: toAppRole(user['role'] as String? ?? 'client'),
     refreshToken: refreshToken,
-    profileComplete: user['profileComplete'] as bool? ?? true,
-    profilePercent: user['profilePercent'] as int? ?? 100,
+    // Fail closed: a session payload without the flag is treated as an
+    // unfinished profile, so the borrower is sent to the stepper instead of
+    // into the app as a registered client.
+    profileComplete: user['profileComplete'] as bool? ?? false,
+    profilePercent: user['profilePercent'] as int? ?? 0,
     profileFileId: user['profileFileId'] as String?,
     profileImageUrl: user['profileImageUrl'] as String?,
   );
@@ -203,7 +285,7 @@ class ApiAuthRepository implements AuthRepository {
           client.lastRefreshWasAuthRejected) {
         return null;
       }
-      // Offline / server down — keep the cached session rather than
+      // Offline / server down, keep the cached session rather than
       // force-logging-out someone who can't reach us.
       return tokenStore.readSession();
     }
@@ -229,7 +311,10 @@ class ApiAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<LenderSignInResult> loginLender({required String email, required String password}) async {
+  Future<LenderSignInResult> loginLender({
+    required String email,
+    required String password,
+  }) async {
     try {
       final device = await tokenStore.readLenderDeviceToken();
       final res = await client.postPublic(
@@ -239,17 +324,26 @@ class ApiAuthRepository implements AuthRepository {
       );
       final data = res.data as Map<String, dynamic>;
       if (data['stage'] == '2fa' && data['preToken'] is String) {
-        return LenderSignInResult.otp(data['preToken'] as String, devCode: data['devCode'] as String?);
+        return LenderSignInResult.otp(
+          data['preToken'] as String,
+          devCode: data['devCode'] as String?,
+        );
       }
-      return LenderSignInResult.session(await client.adoptTokensAndFetchUser(data));
+      return LenderSignInResult.session(
+        await client.adoptTokensAndFetchUser(data),
+      );
     } on DioException catch (e) {
-      if (e.response?.statusCode == 401) throw const AuthException('Invalid email or password');
+      if (e.response?.statusCode == 401)
+        throw const AuthException('Invalid email or password');
       throw ApiException.fromDio(e);
     }
   }
 
   @override
-  Future<UserSession> verifyLenderOtp({required String preToken, required String code}) async {
+  Future<UserSession> verifyLenderOtp({
+    required String preToken,
+    required String code,
+  }) async {
     try {
       final res = await client.postPublic(
         '/auth/mobile/lender/verify-2fa',
@@ -257,10 +351,12 @@ class ApiAuthRepository implements AuthRepository {
       );
       final data = res.data as Map<String, dynamic>;
       final device = data['deviceToken'] as String?;
-      if (device != null && device.isNotEmpty) await tokenStore.saveLenderDeviceToken(device);
+      if (device != null && device.isNotEmpty)
+        await tokenStore.saveLenderDeviceToken(device);
       return client.adoptTokensAndFetchUser(data);
     } on DioException catch (e) {
-      if (e.response?.statusCode == 401) throw const AuthException('Incorrect or expired sign-in code');
+      if (e.response?.statusCode == 401)
+        throw const AuthException('Incorrect or expired sign-in code');
       throw ApiException.fromDio(e);
     }
   }
@@ -268,10 +364,86 @@ class ApiAuthRepository implements AuthRepository {
   @override
   Future<UserSession> redeemLenderAccessCode(String code) async {
     try {
-      final res = await client.postPublic('/auth/mobile/lender/access-code/redeem', data: {'code': code.trim()});
+      final res = await client.postPublic(
+        '/auth/mobile/lender/access-code/redeem',
+        data: {'code': code.trim()},
+      );
       return client.adoptTokensAndFetchUser(res.data as Map<String, dynamic>);
     } on DioException catch (e) {
-      if (e.response?.statusCode == 401) throw const AuthException('This access code is invalid, expired, or already used.');
+      if (e.response?.statusCode == 401)
+        throw const AuthException(
+          'This access code is invalid, expired, or already used.',
+        );
+      throw ApiException.fromDio(e);
+    }
+  }
+
+  @override
+  Future<String?> requestPasswordReset({String? phone, String? email}) async {
+    try {
+      final res = await client.postPublic(
+        '/auth/password/forgot',
+        data: {
+          if (phone != null) 'phone': toE164(phone.trim()),
+          if (email != null) 'email': email.trim().toLowerCase(),
+        },
+      );
+      final data = res.data;
+      return data is Map<String, dynamic> ? data['devCode'] as String? : null;
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
+
+  @override
+  Future<String> verifyPasswordResetCode({
+    required String phone,
+    required String code,
+  }) async {
+    try {
+      final res = await client.postPublic(
+        '/auth/otp/verify',
+        data: {
+          'phone': toE164(phone.trim()),
+          'purpose': 'password_reset',
+          'code': code.trim(),
+        },
+      );
+      final data = res.data as Map<String, dynamic>;
+      final token = data['otpToken'] as String?;
+      if (token == null || token.isEmpty) {
+        throw const AuthException(
+          'That code could not be verified. Request a new one.',
+        );
+      }
+      return token;
+    } on DioException catch (e) {
+      // The API answers 400 for an expired or wrong code, with a message that
+      // is already written for a borrower to read.
+      throw ApiException.fromDio(e);
+    }
+  }
+
+  @override
+  Future<void> resetPassword({
+    String? phone,
+    String? email,
+    String? code,
+    String? otpToken,
+    required String newPassword,
+  }) async {
+    try {
+      await client.postPublic(
+        '/auth/password/reset',
+        data: {
+          if (phone != null) 'phone': toE164(phone.trim()),
+          if (email != null) 'email': email.trim().toLowerCase(),
+          if (code != null) 'code': code.trim(),
+          if (otpToken != null) 'otpToken': otpToken,
+          'newPassword': newPassword,
+        },
+      );
+    } on DioException catch (e) {
       throw ApiException.fromDio(e);
     }
   }

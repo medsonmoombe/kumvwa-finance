@@ -1,21 +1,14 @@
-import {
-  Controller,
-  Get,
-  HttpException,
-  HttpStatus,
-  Inject,
-} from '@nestjs/common';
-import Redis from 'ioredis';
+import { Controller, Get, HttpException, HttpStatus } from '@nestjs/common';
 
+import { CacheService } from '../../infra/cache.service';
 import { PrismaService } from '../../infra/prisma.module';
 import { Public } from '../../common/guards/public.decorator';
-import { REDIS } from '../../infra/redis.module';
 
 @Controller('health')
 export class HealthController {
   constructor(
     private readonly prisma: PrismaService,
-    @Inject(REDIS) private readonly redis: Redis,
+    private readonly cache: CacheService,
   ) {}
 
   @Public()
@@ -24,6 +17,12 @@ export class HealthController {
     return { status: 'ok' };
   }
 
+  /**
+   * Readiness is about what the API can actually do. A cache outage no longer
+   * fails this check: the cache has an in-process fallback, so taking every
+   * instance out of the load balancer for it would turn a degraded feature
+   * into a full outage. The check names the fallback so an operator can see it.
+   */
   @Public()
   @Get('ready')
   async readiness(): Promise<{ status: string; checks: Record<string, string> }> {
@@ -36,19 +35,11 @@ export class HealthController {
       checks['db'] = 'fail';
     }
 
-    try {
-      await this.redis.ping();
-      checks['redis'] = 'ok';
-    } catch {
-      checks['redis'] = 'fail';
-    }
+    const cache = await this.cache.backend();
+    checks['cache'] = cache === 'redis' ? 'redis' : 'memory-fallback';
 
-    const healthy = Object.values(checks).every((v) => v === 'ok');
-    if (!healthy) {
-      throw new HttpException(
-        { status: 'degraded', checks },
-        HttpStatus.SERVICE_UNAVAILABLE,
-      );
+    if (checks['db'] !== 'ok') {
+      throw new HttpException({ status: 'degraded', checks }, HttpStatus.SERVICE_UNAVAILABLE);
     }
     return { status: 'ready', checks };
   }

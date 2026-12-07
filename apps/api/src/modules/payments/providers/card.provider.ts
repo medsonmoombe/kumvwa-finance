@@ -8,7 +8,7 @@ import { HttpProviderAdapter } from './http-provider.base';
  * Generic card PSP. Deliberately provider-neutral: card rails differ in SDK,
  * 3-D Secure hand-off and vaulting, so this adapter takes credentials for one
  * PSP rather than pretending to know which one Kumvwa will use. No card data
- * ever reaches Kumvwa's own servers — the API returns a client secret for the
+ * ever reaches Kumvwa's own servers, the API returns a client secret for the
  * PSP's own SDK to collect the PAN, and only the resulting token is stored.
  *
  * Still to fill in: the PSP's charge, vault and 3-D Secure hand-off.

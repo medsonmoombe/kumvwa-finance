@@ -67,7 +67,9 @@ export function PlatformTermsEditor() {
       .finally(() => setLoading(false));
   }, []);
 
-  useEffect(() => { load(kind); }, [kind, load]);
+  useEffect(() => {
+    load(kind);
+  }, [kind, load]);
 
   // Version history is only fetched when the admin asks for it.
   useEffect(() => {
@@ -101,7 +103,10 @@ export function PlatformTermsEditor() {
           ? { ...c, version: res.data.version, body: draft, publishedAt: new Date().toISOString() }
           : null,
       );
-      setHistory((h) => [{ version: res.data.version, publishedAt: new Date().toISOString() }, ...h]);
+      setHistory((h) => [
+        { version: res.data.version, publishedAt: new Date().toISOString() },
+        ...h,
+      ]);
     } catch (e) {
       setError(apiError(e));
     } finally {
@@ -183,7 +188,11 @@ export function PlatformTermsEditor() {
         </div>
 
         <div className="p-4">
-          {error && <div className="mb-3"><ErrorBox message={error} /></div>}
+          {error && (
+            <div className="mb-3">
+              <ErrorBox message={error} />
+            </div>
+          )}
           {flash && (
             <div className="mb-3 flex items-center gap-2 rounded-[3px] border border-emerald-200 bg-accent-50 px-3 py-2 text-[11.5px] font-semibold text-accent-700">
               <FiCheck size={12} /> {flash}
@@ -213,7 +222,11 @@ export function PlatformTermsEditor() {
                     <span className="text-[10.5px] text-ink-muted">
                       {new Date(h.publishedAt).toLocaleString()}
                     </span>
-                    {i === 0 && <Badge color="green" dot>current</Badge>}
+                    {i === 0 && (
+                      <Badge color="green" dot>
+                        current
+                      </Badge>
+                    )}
                   </div>
                 ))
               )}
@@ -231,10 +244,7 @@ export function PlatformTermsEditor() {
               {draft.trim().length} chars · min 50
               {unchanged && ' · unchanged'}
             </span>
-            <Pill
-              onClick={() => setConfirm(true)}
-              disabled={publishing || tooShort || unchanged}
-            >
+            <Pill onClick={() => setConfirm(true)} disabled={publishing || tooShort || unchanged}>
               {publishing
                 ? 'Publishing…'
                 : current

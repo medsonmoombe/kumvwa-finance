@@ -8,11 +8,43 @@ import 'package:flutter/material.dart';
 class AppColors {
   AppColors._();
 
-  // Brand — Blues
+  // Brand, Blues
   static const Color blue900 = Color(0xFF0D2C6E);
   static const Color blue600 = Color(0xFF1A4FBF); // primary
   static const Color blue500 = Color(0xFF2E63E6);
   static const Color blue50 = Color(0xFFEAF0FC);
+
+  /// Gold accent used across the lender experience.
+  static const Color goldAccent = Color(0xFFFBBF24);
+  static const Color gold50 = Color(0xFFFFF8E1);
+  static const Color goldInk = Color(0xFF8A5A00);
+
+  // ───────────────────── reference type colours ─────────────────────
+  //
+  // The type system is set to the landing reference: navy headings, grey
+  // reading copy, and one vivid blue for emphasis, links and eyebrows.
+
+  /// Accent blue for links, eyebrows and emphasised figures.
+  static const Color blueAccent = Color(0xFF0B5BD3);
+
+  /// Heading ink on a LIGHT surface. Not a background, see [navy900] for the
+  /// surface navy every banner is built on.
+  static const Color navy = Color(0xFF0A2A4A);
+
+  // ───────────────────────── surface navy ─────────────────────────
+  //
+  // The field the splash was designed on, and now the one every banner, hero
+  // and dome sits on. These two are the ONLY navy surface values in the app:
+  // nothing may hardcode a navy colour again.
+
+  /// The banner surface.
+  static const Color navy900 = Color(0xFF0A1C3A);
+
+  /// The bottom of the banner gradient, and the colour behind the system bars.
+  static const Color navy950 = Color(0xFF06122A);
+
+  /// Reading-copy grey on a light surface.
+  static const Color bodyText = Color(0xFF5A6B80);
 
   /// Stops of the mockup's `--grad` (165deg) dome/button gradient.
   static const Color blue300 = Color(0xFF3B72EC);
@@ -35,7 +67,7 @@ class AppColors {
   static const Color amber50 = Color(0xFFFDF3E0);
 
   /// Text/icon shade for amber surfaces. [amber] itself is the dot/indicator
-  /// shade — it fails contrast as type on [amber50].
+  /// shade, it fails contrast as type on [amber50].
   static const Color amberInk = Color(0xFFB26A00);
 
   /// Border for amber surfaces, one step deeper than [amber50].
@@ -55,7 +87,7 @@ class AppColors {
   static const Color muted = Color(0xFF7A8194);
   static const Color line = Color(0xFFE3E6EC);
 
-  /// Quieter hairline for rows nested inside a floating container — the mockup's
+  /// Quieter hairline for rows nested inside a floating container, the mockup's
   /// `--line2`, where [line] would draw a second competing frame.
   static const Color line2 = Color(0xFFEEF0F3);
 
@@ -75,12 +107,6 @@ class AppColors {
   /// The fill the mockup's inputs sit on before focus lifts them to white.
   static const Color fieldFill = Color(0xFFEFF4FD);
 
-  // Dark home surface
-  static const Color darkBg = Color(0xFF0D1B3E);
-  static const Color darkCard = Color(0xFF152348);
-  static const Color darkLine = Color(0xFF1E2F5A);
-  static const Color darkMuted = Color(0xFF7A8FAF);
-
   // ───────────────────────── on-gradient ink ─────────────────────────
   //
   // The mockup keeps its gradient text in white at varying alphas (72-78% for
@@ -98,7 +124,7 @@ class AppColors {
 
   // ───────────────────────── mobile money ─────────────────────────
   //
-  // Brand-exact wallet colours. Fixed, never themed — a carrier's identity
+  // Brand-exact wallet colours. Fixed, never themed, a carrier's identity
   // must not follow a lender's white-label gradient.
 
   static const Color airtel = Color(0xFFE40000);

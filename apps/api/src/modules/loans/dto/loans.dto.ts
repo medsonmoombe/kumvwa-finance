@@ -1,11 +1,6 @@
 import { IsIn, IsNumber, IsOptional, IsPositive, IsString, MaxLength } from 'class-validator';
 
-export const REPAYMENT_METHODS = [
-  'cash',
-  'mobile_money',
-  'bank',
-  'in_app',
-] as const;
+export const REPAYMENT_METHODS = ['cash', 'mobile_money', 'bank', 'in_app'] as const;
 export type RepaymentMethodName = (typeof REPAYMENT_METHODS)[number];
 
 export class RecordRepaymentDto {

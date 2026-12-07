@@ -17,6 +17,11 @@ export interface StorageDriver {
   presignGet(key: string, mime?: string): Promise<string>;
   head(key: string): Promise<StoredObject | null>;
   /**
+   * First `bytes` bytes of an object, for signature checks. `null` when the
+   * object is missing — callers treat that like a failed upload.
+   */
+  readPrefix(key: string, bytes: number): Promise<Buffer | null>;
+  /**
    * Writes, reads back and deletes a small probe object. Called at boot so a
    * credential that presigns but cannot actually write — or a region/bucket
    * mismatch — shows up in the logs instead of as a failed user upload.

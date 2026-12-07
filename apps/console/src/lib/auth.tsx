@@ -8,28 +8,11 @@ import {
   type ReactNode,
 } from 'react';
 
-import {
-  api,
-  apiError,
-  bootRefresh,
-  deviceToken,
-  hasRefresh,
-  refreshToken,
-  setTokens,
-  setDeviceToken,
-} from './api';
+import { api, apiError, bootRefresh, setTokens } from './api';
 
-export type UserRole =
-  | 'platform_admin'
-  | 'tenant_owner'
-  | 'tenant_staff'
-  | 'client';
+export type UserRole = 'platform_admin' | 'tenant_owner' | 'tenant_staff' | 'client';
 
-export type TenantStatus =
-  | 'pending_verification'
-  | 'active'
-  | 'rejected'
-  | 'suspended';
+export type TenantStatus = 'pending_verification' | 'active' | 'rejected' | 'suspended';
 
 export interface SessionUser {
   userId: string;
@@ -65,11 +48,14 @@ interface AuthState {
   loading: boolean;
   /**
    * Mirrors the API's `otpFlow` flag. When false, console sign-in completes on
-   * credentials alone — no OTP screen, no 2FA copy. Fetched from the API so a
+   * credentials alone, no OTP screen, no 2FA copy. Fetched from the API so a
    * deploy can flip it without rebuilding the console.
    */
   otpFlowEnabled: boolean;
-  loginStage1: (email: string, password: string) => Promise<{ needs2fa: boolean; error?: string; devCode?: string }>;
+  loginStage1: (
+    email: string,
+    password: string,
+  ) => Promise<{ needs2fa: boolean; error?: string; devCode?: string }>;
   loginStage2: (code: string, rememberDevice: boolean) => Promise<string | null>;
   refreshSession: () => Promise<void>;
   logout: () => Promise<void>;
@@ -89,17 +75,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshSession = useCallback(async () => {
     try {
       const me = await api.get<SessionUser>('/auth/me');
-      setUser(me.data);
       // Only lenders have a tenant record; platform admins do not.
+      let nextTenant: TenantInfo | null = null;
       if (me.data.role === 'tenant_owner' || me.data.role === 'tenant_staff') {
-        const t = await api.get<TenantInfo>('/tenants/me');
-        const branding = await api.get<{ logoUrl: string | null }>('/tenants/me/branding')
-          .then((r) => r.data)
-          .catch(() => null);
-        setTenant({ ...t.data, logoUrl: branding?.logoUrl ?? null });
-      } else {
-        setTenant(null);
+        // Both are independent reads; running them together halves the boot
+        // round trips (and every verification-screen poll after it).
+        const [t, branding] = await Promise.all([
+          api.get<TenantInfo>('/tenants/me'),
+          api
+            .get<{ logoUrl: string | null }>('/tenants/me/branding')
+            .then((r) => r.data)
+            .catch(() => null),
+        ]);
+        nextTenant = { ...t.data, logoUrl: branding?.logoUrl ?? null };
       }
+      // Commit both in one render. Setting the user first exposed a window
+      // where the router saw a lender with no tenant record yet, let them into
+      // /dashboard and then bounced them to the status page, the flash of
+      // dashboard a newly registered lender reported.
+      setUser(me.data);
+      setTenant(nextTenant);
     } catch {
       setUser(null);
       setTenant(null);
@@ -108,19 +103,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void (async () => {
-      if (hasRefresh() && (await bootRefresh())) await refreshSession();
+      if (await bootRefresh()) await refreshSession();
       setLoading(false);
     })();
   }, [refreshSession]);
 
-  // Public flag — readable before authentication so the login screen can
+  // Public flag, readable before authentication so the login screen can
   // decide whether to render any 2FA UI at all.
   useEffect(() => {
     void (async () => {
       try {
-        const cfg = await api.get<{ otpFlow: 'enabled' | 'disabled' }>(
-          '/auth/console/config',
-        );
+        const cfg = await api.get<{ otpFlow: 'enabled' | 'disabled' }>('/auth/console/config');
         setOtpFlowEnabled(cfg.data.otpFlow !== 'disabled');
       } catch {
         // Keep the safe default when the API is unreachable.
@@ -137,14 +130,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           stage?: '2fa';
           preToken?: string;
           devCode?: string;
-        }>('/auth/console/login', { email, password }, {
-          headers: deviceToken() ? { 'X-Device-Token': deviceToken() } : undefined,
-        });
+        }>('/auth/console/login', { email, password }, {});
         if (res.data.stage === '2fa' && res.data.preToken) {
           setPreToken(res.data.preToken);
           return { needs2fa: true, devCode: res.data.devCode };
         }
-        setTokens(res.data.accessToken, res.data.refreshToken);
+        setTokens(res.data.accessToken);
         await refreshSession();
         return { needs2fa: false };
       } catch (e) {
@@ -154,37 +145,51 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [refreshSession],
   );
 
-  const loginStage2 = useCallback(async (code: string, rememberDevice: boolean): Promise<string | null> => {
-    if (!preToken) return 'Your sign-in session expired. Start again.';
-    try {
-      const res = await api.post<{ accessToken: string; refreshToken: string; deviceToken?: string }>('/auth/console/verify-2fa', {
-        preToken, code, rememberDevice,
-      });
-      setTokens(res.data.accessToken, res.data.refreshToken);
-      if (res.data.deviceToken) setDeviceToken(res.data.deviceToken);
-      setPreToken(null);
-      await refreshSession();
-      return null;
-    } catch (e) {
-      return apiError(e);
-    }
-  }, [preToken, refreshSession]);
+  const loginStage2 = useCallback(
+    async (code: string, rememberDevice: boolean): Promise<string | null> => {
+      if (!preToken) return 'Your sign-in session expired. Start again.';
+      try {
+        const res = await api.post<{ accessToken: string }>('/auth/console/verify-2fa', {
+          preToken,
+          code,
+          rememberDevice,
+        });
+        // The refresh + trusted-device tokens arrive as httpOnly cookies.
+        setTokens(res.data.accessToken);
+        setPreToken(null);
+        await refreshSession();
+        return null;
+      } catch (e) {
+        return apiError(e);
+      }
+    },
+    [preToken, refreshSession],
+  );
 
   const logout = useCallback(async () => {
-    const r = refreshToken();
     try {
-      if (r) await api.post('/auth/logout', { refreshToken: r });
+      // Cookie-based: the API revokes the session and clears both cookies.
+      await api.post('/auth/logout', {});
     } catch {
       // Local teardown must happen even if the server call fails.
     } finally {
-      setTokens(null, null);
+      setTokens(null);
       setUser(null);
       setTenant(null);
     }
   }, []);
 
   const value = useMemo<AuthState>(
-    () => ({ user, tenant, loading, otpFlowEnabled, loginStage1, loginStage2, refreshSession, logout }),
+    () => ({
+      user,
+      tenant,
+      loading,
+      otpFlowEnabled,
+      loginStage1,
+      loginStage2,
+      refreshSession,
+      logout,
+    }),
     [user, tenant, loading, otpFlowEnabled, loginStage1, loginStage2, refreshSession, logout],
   );
 

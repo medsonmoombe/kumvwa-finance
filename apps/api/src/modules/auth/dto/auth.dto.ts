@@ -1,4 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
+
+import { StrongPassword } from '../../../common/decorators/strong-password.decorator';
 import {
   IsEmail,
   IsBoolean,
@@ -12,6 +14,24 @@ import {
   MinLength,
 } from 'class-validator';
 
+/**
+ * Invited borrower signing up with Google or Apple. The invite code is what
+ * ties the new account to the lender who invited them — a social login alone
+ * never creates a client account.
+ */
+export class ClientSocialDto {
+  @IsIn(['google', 'apple'])
+  provider!: 'google' | 'apple';
+
+  @IsString()
+  @IsNotEmpty()
+  idToken!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  inviteCode!: string;
+}
+
 export class OtpRequestDto {
   @ApiProperty({ example: '0971234567' })
   @IsString()
@@ -21,10 +41,11 @@ export class OtpRequestDto {
   @IsIn(['registration', 'login', 'password_reset'])
   purpose!: string;
 
-  /** Registration supplies this before a user record exists. */
-  @IsOptional()
-  @IsEmail()
-  email?: string;
+  // NOTE: there is deliberately no `email` field. A caller must never be able
+  // to choose where a verification code is delivered — doing so let anybody
+  // reset somebody else's password by routing the code to their own inbox.
+  // Codes go only to the phone's SMS outbox and, when the ACCOUNT already has
+  // one, to that account's own email address.
 }
 
 export class OtpVerifyDto extends OtpRequestDto {
@@ -43,7 +64,7 @@ export class RegisterTenantDto {
 
   @ApiProperty({ minLength: 8 })
   @IsString()
-  @MinLength(8, { message: 'Password must be at least 8 characters' })
+  @StrongPassword()
   password!: string;
 
   @ApiProperty({ example: 'Chilenje Community SACCO' })
@@ -58,7 +79,7 @@ export class RegisterTenantDto {
 
   @ApiProperty({
     required: false,
-    description: 'Token from POST /auth/otp/verify. Optional — console sign-up has no SMS step.',
+    description: 'Token from POST /auth/otp/verify. Optional. Console sign-up has no SMS step.',
   })
   @IsOptional()
   @IsString()
@@ -156,7 +177,6 @@ export class ResetPasswordDto {
   newPassword!: string;
 }
 
-
 export class ChangePasswordDto {
   @ApiProperty({ description: 'The currently signed-in password' })
   @IsString()
@@ -215,11 +235,18 @@ export class RedeemMobileAccessCodeDto {
 export class Set2faDto {
   @IsBoolean()
   enabled!: boolean;
+
+  /** Step-up: changing 2FA requires proving the current password again. */
+  @IsString()
+  @MinLength(8)
+  password!: string;
 }
 
 export class RefreshDto {
+  /** Optional: the console sends it as an httpOnly cookie instead. */
+  @IsOptional()
   @IsString()
-  refreshToken!: string;
+  refreshToken?: string;
 }
 
 export class LogoutDto extends RefreshDto {}

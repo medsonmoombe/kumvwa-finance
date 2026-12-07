@@ -79,7 +79,7 @@ class MockLoansRepository implements LoansRepository {
 
     // Mock loans follow the same rule as the API: a term of N months matures
     // N calendar months after drawdown, counted from the day the money was
-    // released (today, less startMonthsAgo) — never on a fixed day of month.
+    // released (today, less startMonthsAgo), never on a fixed day of month.
     final drawnDown = DateTime(
       today.year,
       today.month - startMonthsAgo,
@@ -164,7 +164,7 @@ class MockLoansRepository implements LoansRepository {
           checkedAt: DateTime(2025, 8, 2),
         ),
       ),
-      // Second loan for Mwansa from ANOTHER lender — demonstrates the
+      // Second loan for Mwansa from ANOTHER lender, demonstrates the
       // multi-lender client view on the client home screen.
       _loan(
         id: 'LN-2025-00210',
@@ -348,7 +348,7 @@ class MockLoansRepository implements LoansRepository {
     final next = loan.nextInstallment;
     if (next == null) throw StateError('Loan already cleared');
     // The mock settles the next installment regardless of the amount passed
-    // — mock schedules have fixed per-installment figures.
+    //, mock schedules have fixed per-installment figures.
 
     final schedule = loan.schedule
         .map(
@@ -400,7 +400,9 @@ class MockLoansRepository implements LoansRepository {
     if (loan == null) throw StateError('Loan not found');
     if (loan.nextInstallment == null) throw StateError('Loan already cleared');
     if (loan.rolloverCount >= maxRollovers) {
-      throw StateError('This loan has already been extended once. No further extensions are allowed.');
+      throw StateError(
+        'This loan has already been extended once. No further extensions are allowed.',
+      );
     }
 
     // Extension fee = remaining interest on unpaid installments.
@@ -411,7 +413,8 @@ class MockLoansRepository implements LoansRepository {
         .where((i) => i.status != InstallmentStatus.paid && !i.rolloverFee)
         .length;
     final extensionFee = perInstallmentInterest * unpaidCount;
-    if (extensionFee <= 0) throw StateError('No interest remains — extension not applicable.');
+    if (extensionFee <= 0)
+      throw StateError('No interest remains: extension not applicable.');
 
     // Shift only unpaid due dates +1 month. No new installment appended.
     final schedule = loan.schedule.map((i) {
@@ -481,7 +484,8 @@ class ApiLoansRepository implements LoansRepository {
   String _operationKey(String operation) =>
       _pendingOperationKeys.putIfAbsent(operation, () => const Uuid().v4());
 
-  void _completeOperation(String operation) => _pendingOperationKeys.remove(operation);
+  void _completeOperation(String operation) =>
+      _pendingOperationKeys.remove(operation);
 
   bool _isUncertainNetworkFailure(DioException error) =>
       error.response == null ||
@@ -569,30 +573,19 @@ class ApiLoansRepository implements LoansRepository {
     throw const ApiException('Loans are created by approving a loan request.');
   }
 
+  /// REMOVED ON PURPOSE — a borrower cannot record a repayment.
+  ///
+  /// This used to POST `/loans/:id/repayments` and credit the loan. That route
+  /// is lender-only now, because a client-asserted "I paid" must never clear a
+  /// debt. Paying goes through `POST /payments/intents` (see
+  /// payments_repository.dart), and only a provider-confirmed charge settles the
+  /// loan. Kept as a throwing stub so old call sites fail loudly instead of
+  /// silently doing nothing.
   @override
-  Future<Loan> recordPayment(String loanId, {required double amount}) async {
-    final loan = await getById(loanId);
-    if (loan.nextInstallment == null) {
-      throw const ApiException('Loan already fully repaid');
-    }
-    // Idempotency-Key makes a retried POST safe (no double-crediting) —
-    // the API replays the original repayment instead.
-    final operation = 'repayment:$loanId:${amount.toStringAsFixed(2)}';
-    final key = _operationKey(operation);
-    try {
-      await _client.postA(
-        '/loans/$loanId/repayments',
-        data: {'amount': amount, 'method': 'in_app'},
-        headers: {'Idempotency-Key': key},
-      );
-      _completeOperation(operation);
-    } on DioException catch (e) {
-      if (!_isUncertainNetworkFailure(e)) _completeOperation(operation);
-      // Wrap like rollover() does: callers then show the server's own message
-      // ('Insufficient role') rather than DioException's multi-line dump.
-      throw ApiException.fromDio(e);
-    }
-    return getById(loanId);
+  Future<Loan> recordPayment(String loanId, {required double amount}) {
+    throw const ApiException(
+      'Payments are made by raising a payment request, not by recording one.',
+    );
   }
 
   @override
@@ -633,6 +626,13 @@ class ApiLoansRepository implements LoansRepository {
     frequency: item['frequency'] as String? ?? 'monthly',
     rolloverCount: _int(item['rolloverCount']),
     schedule: _installments(item['installments']),
+    // Minor units in the API; the app models kwacha.
+    processingFee: _int(item['feeMinor']) / 100,
+    disbursedAmount: _int(item['disbursementMinor']) > 0
+        ? _int(item['disbursementMinor']) / 100
+        : null,
+    registeredPhone: item['payerPhone'] as String?,
+    payerProvider: item['payerProvider'] as String?,
   );
 
   Loan _listLoan(Map<String, dynamic> item, Map<String, String> clientById) =>

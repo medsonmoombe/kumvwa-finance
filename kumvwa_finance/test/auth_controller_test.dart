@@ -53,17 +53,47 @@ class _FakeAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<LenderSignInResult> loginLender({required String email, required String password}) async {
+  Future<LenderSignInResult> loginLender({
+    required String email,
+    required String password,
+  }) async {
     throw const AuthException('nope');
   }
 
   @override
-  Future<UserSession> verifyLenderOtp({required String preToken, required String code}) async {
+  Future<UserSession> verifyLenderOtp({
+    required String preToken,
+    required String code,
+  }) async {
     throw const AuthException('nope');
   }
 
   @override
   Future<UserSession> redeemLenderAccessCode(String code) async {
+    throw const AuthException('nope');
+  }
+
+  @override
+  Future<String?> requestPasswordReset({String? phone, String? email}) async {
+    throw const AuthException('nope');
+  }
+
+  @override
+  Future<String> verifyPasswordResetCode({
+    required String phone,
+    required String code,
+  }) async {
+    throw const AuthException('nope');
+  }
+
+  @override
+  Future<void> resetPassword({
+    String? phone,
+    String? email,
+    String? code,
+    String? otpToken,
+    required String newPassword,
+  }) async {
     throw const AuthException('nope');
   }
 

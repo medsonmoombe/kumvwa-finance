@@ -76,23 +76,22 @@ describe('frequency schedules', () => {
             (a, i) => a + i.amountMinor,
             0n,
           );
+          // principal + flat interest + fee, all in integer ngwee.
+          const expectedTotalDue =
+            BigInt(principal) +
+            (BigInt(principal) * BigInt(10000 + rateBps) + 5000n) / 10000n -
+            BigInt(principal) +
+            BigInt(fee);
+          const datesAscend = s.installments.every(
+            (i, idx) =>
+              i.seq === idx + 1 &&
+              i.dueDate.getTime() >=
+                s.installments[Math.max(0, idx - 1)]!.dueDate.getTime(),
+          );
           return (
             sum === s.totalDueMinor &&
-            s.totalDueMinor ===
-              BigInt(principal) +
-                ((BigInt(principal) * BigInt(10000 + rateBps) +
-                  5000n) /
-                  10000n -
-                  BigInt(principal)) +
-                BigInt(fee) &&
-            s.installments.every(
-              (i, idx) =>
-                i.seq === idx + 1 &&
-                i.dueDate.getTime() >=
-                  s.installments[
-                    Math.max(0, idx - 1),
-                  ]!.dueDate.getTime(),
-            ),
+            s.totalDueMinor === expectedTotalDue &&
+            datesAscend
           );
         },
       ),
@@ -265,7 +264,8 @@ describe('rolloverPlan', () => {
         (n, principalMinor) => {
           const interestMinor = principalMinor;
           const per = principalMinor / 3n;
-          const insts: RolloverInstallment[] = [
+          // Reassigned as the plan shifts due dates, so `let`.
+          let insts: RolloverInstallment[] = [
             {
               seq: 1,
               dueDate: new Date(Date.UTC(2025, 7, 12)),
@@ -300,8 +300,10 @@ describe('rolloverPlan', () => {
             if ('appended' in p) return false;
             insts = insts.map((i) => ({
               ...i,
-              dueDate: p.shifts.find((s) => s.seq === i.seq)
-                !.newDueDate,
+              // `!` must stay on this line: breaking it onto the next one is a
+              // parse error, not a non-null assertion, and it silently closed
+              // the property callback early.
+              dueDate: p.shifts.find((s) => s.seq === i.seq)!.newDueDate,
             }));
             sum += p.extensionFeeMinor;
             const newSum = insts.reduce(

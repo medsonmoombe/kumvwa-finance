@@ -70,7 +70,7 @@ class _LenderRegisterScreenState extends ConsumerState<LenderRegisterScreen> {
     super.dispose();
   }
 
-void _back() {
+  void _back() {
     if (_step == 1) {
       context.go('/register/client');
     } else {
@@ -106,7 +106,10 @@ void _back() {
   Future<void> _submit() async {
     if (!(_form3.currentState?.validate() ?? false)) return;
     if (_termsVersion == null) {
-      setState(() => _error = 'Platform terms still loading. Please wait and try again.');
+      setState(
+        () =>
+            _error = 'Platform terms still loading. Please wait and try again.',
+      );
       return;
     }
 
@@ -157,10 +160,7 @@ void _back() {
       }
 
       if (mounted) {
-        context.go(
-          '/register/lender/success',
-          extra: _nameCtrl.text.trim(),
-        );
+        context.go('/register/lender/success', extra: _nameCtrl.text.trim());
       }
     } on DioException catch (e) {
       setState(() {
@@ -170,7 +170,7 @@ void _back() {
     } catch (e) {
       setState(() {
         _busy = false;
-        _error = e.toString();
+        _error = 'Something went wrong. Please try again.';
       });
     }
   }
@@ -214,7 +214,8 @@ void _back() {
 
     return Scaffold(
       backgroundColor: Colors.white,
-      body: SafeArea(
+      body: SingleChildScrollView(
+        padding: EdgeInsets.zero,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -222,7 +223,12 @@ void _back() {
               width: double.infinity,
               child: DomeHeader(
                 small: true,
-                padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
+                padding: EdgeInsets.fromLTRB(
+                  18,
+                  MediaQuery.paddingOf(context).top + 14,
+                  18,
+                  28,
+                ),
                 child: DomeTitle(
                   title: titles[_step - 1],
                   subtitle: subs[_step - 1],
@@ -231,59 +237,57 @@ void _back() {
                 ),
               ),
             ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(
-                  AppInsets.form,
-                  20,
-                  AppInsets.form,
-                  28,
-                ),
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
-                  child: KeyedSubtree(
-                    key: ValueKey(_step),
-                    child: _step == 1
-                        ? _Step1(
-                            formKey: _form1,
-                            nameCtrl: _nameCtrl,
-                            bizType: _bizType,
-                            onBizType: (v) => setState(() => _bizType = v),
-                            contactCtrl: _contactCtrl,
-                            descriptionCtrl: _descriptionCtrl,
-                            phoneCtrl: _phoneCtrl,
-                            tpinCtrl: _tpinCtrl,
-                            addressCtrl: _addressCtrl,
-                            onNext: _next,
-                          )
-                        : _step == 2
-                        ? _Step2(
-                            formKey: _form2,
-                            emailCtrl: _emailCtrl,
-                            passwordCtrl: _passwordCtrl,
-                            confirmCtrl: _confirmCtrl,
-                            onNext: _next,
-                          )
-                        : _Step3(
-                            formKey: _form3,
-                            nrcCtrl: _nrcCtrl,
-                            pickedFile: _pickedFile,
-                            agreed: _agreed,
-                            error: _error,
-                            busy: _busy,
-                            onPickFile: () async {
-                              final file = await FilePicker.pickFile(
-                                type: FileType.custom,
-                                allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
-                              );
-                              if (file != null) {
-                                setState(() => _pickedFile = file);
-                              }
-                            },
-                            onAgreed: (v) => setState(() => _agreed = v),
-                            onSubmit: _submit,
-                          ),
-                  ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppInsets.form,
+                20,
+                AppInsets.form,
+                28,
+              ),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: KeyedSubtree(
+                  key: ValueKey(_step),
+                  child: _step == 1
+                      ? _Step1(
+                          formKey: _form1,
+                          nameCtrl: _nameCtrl,
+                          bizType: _bizType,
+                          onBizType: (v) => setState(() => _bizType = v),
+                          contactCtrl: _contactCtrl,
+                          descriptionCtrl: _descriptionCtrl,
+                          phoneCtrl: _phoneCtrl,
+                          tpinCtrl: _tpinCtrl,
+                          addressCtrl: _addressCtrl,
+                          onNext: _next,
+                        )
+                      : _step == 2
+                      ? _Step2(
+                          formKey: _form2,
+                          emailCtrl: _emailCtrl,
+                          passwordCtrl: _passwordCtrl,
+                          confirmCtrl: _confirmCtrl,
+                          onNext: _next,
+                        )
+                      : _Step3(
+                          formKey: _form3,
+                          nrcCtrl: _nrcCtrl,
+                          pickedFile: _pickedFile,
+                          agreed: _agreed,
+                          error: _error,
+                          busy: _busy,
+                          onPickFile: () async {
+                            final file = await FilePicker.pickFile(
+                              type: FileType.custom,
+                              allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+                            );
+                            if (file != null) {
+                              setState(() => _pickedFile = file);
+                            }
+                          },
+                          onAgreed: (v) => setState(() => _agreed = v),
+                          onSubmit: _submit,
+                        ),
                 ),
               ),
             ),
@@ -330,6 +334,7 @@ class _Step1 extends StatelessWidget {
         children: [
           AppField(
             label: 'Business name *',
+            icon: Icons.storefront_outlined,
             controller: nameCtrl,
             hint: 'e.g. Chilenje Community SACCO',
             textCapitalization: TextCapitalization.words,
@@ -354,6 +359,7 @@ class _Step1 extends StatelessWidget {
           const SizedBox(height: 12),
           AppField(
             label: 'Contact person *',
+            icon: Icons.person_outline_rounded,
             controller: contactCtrl,
             hint: 'Full name',
             textCapitalization: TextCapitalization.words,
@@ -366,6 +372,7 @@ class _Step1 extends StatelessWidget {
           const SizedBox(height: 12),
           AppField(
             label: 'Business description *',
+            icon: Icons.notes_rounded,
             controller: descriptionCtrl,
             hint: 'Describe your lending business and who you serve',
             textCapitalization: TextCapitalization.sentences,
@@ -380,18 +387,21 @@ class _Step1 extends StatelessWidget {
           const SizedBox(height: 12),
           AppField(
             label: 'TPIN *',
+            icon: Icons.badge_outlined,
             controller: tpinCtrl,
             hint: '1000123456',
             keyboardType: TextInputType.number,
             textInputAction: TextInputAction.next,
-            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9A-Za-z]'))],
-            validator: (v) => (v == null || v.trim().isEmpty)
-                ? 'TPIN is required.'
-                : null,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[0-9A-Za-z]')),
+            ],
+            validator: (v) =>
+                (v == null || v.trim().isEmpty) ? 'TPIN is required.' : null,
           ),
           const SizedBox(height: 12),
           AppField(
             label: 'Physical address (optional)',
+            icon: Icons.location_on_outlined,
             controller: addressCtrl,
             hint: 'Plot 7, Lusaka',
             textCapitalization: TextCapitalization.sentences,
@@ -431,6 +441,7 @@ class _Step2 extends StatelessWidget {
         children: [
           AppField(
             label: 'Work email *',
+            icon: Icons.mail_outline_rounded,
             controller: emailCtrl,
             hint: 'info@yourbusiness.zm',
             keyboardType: TextInputType.emailAddress,
@@ -441,6 +452,7 @@ class _Step2 extends StatelessWidget {
           const SizedBox(height: 12),
           AppField(
             label: 'Password *',
+            icon: Icons.lock_outline_rounded,
             controller: passwordCtrl,
             hint: 'Min 8 characters',
             obscure: true,
@@ -451,14 +463,14 @@ class _Step2 extends StatelessWidget {
           const SizedBox(height: 12),
           AppField(
             label: 'Confirm password *',
+            icon: Icons.lock_outline_rounded,
             controller: confirmCtrl,
             hint: 'Repeat password',
             obscure: true,
             textInputAction: TextInputAction.done,
             formFieldKey: const ValueKey('l-confirm'),
-            validator: (v) => v != passwordCtrl.text
-                ? 'Passwords do not match.'
-                : null,
+            validator: (v) =>
+                v != passwordCtrl.text ? 'Passwords do not match.' : null,
           ),
           const SizedBox(height: 24),
           AppButton(label: 'Continue', onPressed: onNext),
@@ -512,6 +524,7 @@ class _Step3 extends StatelessWidget {
           const SizedBox(height: 12),
           AppField(
             label: 'Contact person NRC *',
+            icon: Icons.credit_card_outlined,
             controller: nrcCtrl,
             hint: '245711/63/1',
             keyboardType: TextInputType.number,
@@ -533,7 +546,7 @@ class _Step3 extends StatelessWidget {
             child: Text(
               'By submitting, you agree to Kumvwa\'s Platform Terms. '
               'Kumvwa provides software only and is not liable for lending '
-              'decisions or client repayment. Verification takes 1–2 business days.',
+              'decisions or client repayment. Verification takes1 to 2 business days.',
               style: AppText.fine.copyWith(color: AppColors.ink2),
             ),
           ),
@@ -586,13 +599,12 @@ class _Step3 extends StatelessWidget {
           const SizedBox(height: 20),
           AppButton(
             label: 'Submit for verification',
-            tone: AppButtonTone.green,
             onPressed: onSubmit,
             busy: busy,
           ),
           const SizedBox(height: 12),
           Text(
-            "Verification takes 1–2 business days. We'll notify you the moment your institution is approved.",
+            "Verification takes1 to 2 business days. We'll notify you the moment your institution is approved.",
             textAlign: TextAlign.center,
             style: AppText.fine,
           ),
@@ -666,13 +678,12 @@ class _DropdownField extends StatelessWidget {
                 fontWeight: FontWeight.w500,
                 color: AppColors.ink,
               ),
-              onChanged: (v) { if (v != null) onChanged(v); },
+              onChanged: (v) {
+                if (v != null) onChanged(v);
+              },
               items: items.entries
                   .map(
-                    (e) => DropdownMenuItem(
-                      value: e.key,
-                      child: Text(e.value),
-                    ),
+                    (e) => DropdownMenuItem(value: e.key, child: Text(e.value)),
                   )
                   .toList(),
             ),
@@ -699,7 +710,9 @@ class _PhoneRowState extends State<_PhoneRow> {
   @override
   void initState() {
     super.initState();
-    _focus.addListener(() { if (mounted) setState(() {}); });
+    _focus.addListener(() {
+      if (mounted) setState(() {});
+    });
   }
 
   @override

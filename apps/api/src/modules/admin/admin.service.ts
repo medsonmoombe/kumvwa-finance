@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { TenantStatus } from '@prisma/client';
-import { minorToKwacha } from '@kumvwa/core';
+import { minorToKwacha, scoreBorrower } from '@kumvwa/core';
 
 import { NrcCryptoService } from '../../common/crypto/nrc-crypto.service';
 import { PrismaService } from '../../infra/prisma.module';
@@ -15,12 +15,7 @@ import { FilesService } from '../files/files.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import type { ReviewVerificationDto } from './dto/admin.dto';
 
-const TENANT_STATUSES: TenantStatus[] = [
-  'pending_verification',
-  'active',
-  'rejected',
-  'suspended',
-];
+const TENANT_STATUSES: TenantStatus[] = ['pending_verification', 'active', 'rejected', 'suspended'];
 
 type AdminTenantRow = {
   id: string;
@@ -60,9 +55,7 @@ export class AdminService {
   /** Newest first. Pending tenants surface through the default sort anyway. */
   async listTenants(status?: string) {
     if (status && !TENANT_STATUSES.includes(status as TenantStatus)) {
-      throw new BadRequestException(
-        `status must be one of: ${TENANT_STATUSES.join(', ')}`,
-      );
+      throw new BadRequestException(`status must be one of: ${TENANT_STATUSES.join(', ')}`);
     }
 
     const rows = await this.prisma.tenant.findMany({
@@ -107,11 +100,7 @@ export class AdminService {
    * owner sees it on their pending screen. Only an already-`active` tenant is
    * refused — a rejection can be overridden by a later approval.
    */
-  async review(
-    adminId: string,
-    tenantId: string,
-    dto: ReviewVerificationDto,
-  ) {
+  async review(adminId: string, tenantId: string, dto: ReviewVerificationDto) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
       include: {
@@ -136,9 +125,7 @@ export class AdminService {
         );
       }
     } else if (!dto.reason) {
-      throw new BadRequestException(
-        'A rejection reason is required — the owner will read it',
-      );
+      throw new BadRequestException('A rejection reason is required: the owner will read it');
     }
 
     const approve = dto.decision === 'approve';
@@ -146,16 +133,24 @@ export class AdminService {
       where: { id: tenantId },
       data: approve
         ? {
-            status: 'active', verificationNote: null,
-            verificationReviewedAt: new Date(), verificationReviewedBy: adminId,
+            status: 'active',
+            verificationNote: null,
+            verificationReviewedAt: new Date(),
+            verificationReviewedBy: adminId,
           }
         : {
-            status: 'rejected', verificationNote: dto.reason!.trim(),
-            verificationReviewedAt: new Date(), verificationReviewedBy: adminId,
+            status: 'rejected',
+            verificationNote: dto.reason!.trim(),
+            verificationReviewedAt: new Date(),
+            verificationReviewedBy: adminId,
           },
       select: {
-        id: true, name: true, status: true, verificationNote: true,
-        verificationReviewedAt: true, verificationReviewedBy: true,
+        id: true,
+        name: true,
+        status: true,
+        verificationNote: true,
+        verificationReviewedAt: true,
+        verificationReviewedBy: true,
       },
     });
 
@@ -169,7 +164,7 @@ export class AdminService {
         'verification',
         approve ? 'Business review approved' : 'Business review rejected',
         approve
-          ? 'Your business is verified — you can now lend on Kumvwa.'
+          ? 'Your business is verified. You can now lend on Kumvwa.'
           : `Your business review needs changes: ${updated.verificationNote}`,
         { tenantId, decision: dto.decision },
       );
@@ -191,9 +186,7 @@ export class AdminService {
         tenantId,
         actorId: adminId,
         action: approve ? 'approved' : 'rejected',
-        note: approve
-          ? 'Business application approved for lending.'
-          : dto.reason!.trim(),
+        note: approve ? 'Business application approved for lending.' : dto.reason!.trim(),
       },
     });
 
@@ -231,9 +224,7 @@ export class AdminService {
     return {
       tenantId: tenant.id,
       name: tenant.name,
-      ownerNrc: tenant.ownerNrcEncrypted
-        ? this.nrc.decrypt(tenant.ownerNrcEncrypted)
-        : null,
+      ownerNrc: tenant.ownerNrcEncrypted ? this.nrc.decrypt(tenant.ownerNrcEncrypted) : null,
     };
   }
 
@@ -242,7 +233,9 @@ export class AdminService {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
       include: {
-        bozFile: { select: { id: true, kind: true, mime: true, size: true, createdAt: true, checksum: true } },
+        bozFile: {
+          select: { id: true, kind: true, mime: true, size: true, createdAt: true, checksum: true },
+        },
         files: {
           where: {
             checksum: { not: '' },
@@ -253,13 +246,30 @@ export class AdminService {
         },
         users: {
           where: { role: { in: ['tenant_owner', 'tenant_staff'] } },
-          select: { id: true, displayName: true, email: true, phone: true, role: true, status: true, createdAt: true },
+          select: {
+            id: true,
+            displayName: true,
+            email: true,
+            phone: true,
+            role: true,
+            status: true,
+            createdAt: true,
+          },
           orderBy: { createdAt: 'asc' },
         },
         products: { select: { id: true, name: true, active: true, rateBps: true, maxTerm: true } },
         clientLinks: { select: { clientId: true } },
         loans: {
-          select: { id: true, loanRef: true, status: true, principal: true, totalDue: true, paidAmount: true, createdAt: true, installments: { select: { amount: true, paidAmount: true, penaltyMinor: true } } },
+          select: {
+            id: true,
+            loanRef: true,
+            status: true,
+            principal: true,
+            totalDue: true,
+            paidAmount: true,
+            createdAt: true,
+            installments: { select: { amount: true, paidAmount: true, penaltyMinor: true } },
+          },
           orderBy: { createdAt: 'desc' },
           take: 100,
         },
@@ -293,10 +303,13 @@ export class AdminService {
       entityId: tenantId,
       tenantId,
     });
-    const loanOutstanding = (loan: { installments: Array<{ amount: bigint; paidAmount: bigint; penaltyMinor: bigint }> }) => loan.installments.reduce((sum, installment) => {
-      const remaining = installment.amount + installment.penaltyMinor - installment.paidAmount;
-      return sum + (remaining > 0n ? remaining : 0n);
-    }, 0n);
+    const loanOutstanding = (loan: {
+      installments: Array<{ amount: bigint; paidAmount: bigint; penaltyMinor: bigint }>;
+    }) =>
+      loan.installments.reduce((sum, installment) => {
+        const remaining = installment.amount + installment.penaltyMinor - installment.paidAmount;
+        return sum + (remaining > 0n ? remaining : 0n);
+      }, 0n);
     const outstanding = tenant.loans.reduce((sum, loan) => sum + loanOutstanding(loan), 0n);
     return {
       id: tenant.id,
@@ -319,19 +332,13 @@ export class AdminService {
         note: event.note,
         changes: event.changes,
         createdAt: event.createdAt,
-        actor: event.actor
-          ? { name: event.actor.displayName, role: event.actor.role }
-          : null,
+        actor: event.actor ? { name: event.actor.displayName, role: event.actor.role } : null,
       })),
-      rejectionCount: tenant.reviewEvents.filter(
-        (event) => event.action === 'rejected',
-      ).length,
+      rejectionCount: tenant.reviewEvents.filter((event) => event.action === 'rejected').length,
       review: {
         ...this.reviewReadiness(tenant),
         reviewedAt: tenant.verificationReviewedAt,
-        reviewer: reviewer
-          ? { name: reviewer.displayName, email: reviewer.email }
-          : null,
+        reviewer: reviewer ? { name: reviewer.displayName, email: reviewer.email } : null,
       },
       createdAt: tenant.createdAt,
       users: tenant.users,
@@ -432,8 +439,7 @@ export class AdminService {
       );
     }
     return {
-      canApprove:
-        tenant.status === 'pending_verification' && blockers.length === 0,
+      canApprove: tenant.status === 'pending_verification' && blockers.length === 0,
       blockers,
       checks: checks.map(({ key, label, ok }) => ({ key, label, ok })),
     };
@@ -441,30 +447,26 @@ export class AdminService {
 
   /** The console's platform overview band — one query per slice, parallel. */
   async stats() {
-    const [tenants, clients, users, loans, outstanding, pendingVerifications] =
-      await Promise.all([
-        this.prisma.tenant.groupBy({ by: ['status'], _count: { _all: true } }),
-        this.prisma.client.count(),
-        this.prisma.user.count({
-          where: {
-            role: { in: ['platform_admin', 'tenant_owner', 'tenant_staff'] },
-          },
-        }),
-        this.prisma.loan.groupBy({ by: ['status'], _count: { _all: true } }),
-        this.prisma.loan.aggregate({
-          where: { status: { in: ['active', 'overdue'] } },
-          _sum: { totalDue: true, paidAmount: true },
-        }),
-        this.prisma.tenant.count({
-          where: { status: 'pending_verification' },
-        }),
-      ]);
+    const [tenants, clients, users, loans, outstanding, pendingVerifications] = await Promise.all([
+      this.prisma.tenant.groupBy({ by: ['status'], _count: { _all: true } }),
+      this.prisma.client.count(),
+      this.prisma.user.count({
+        where: {
+          role: { in: ['platform_admin', 'tenant_owner', 'tenant_staff'] },
+        },
+      }),
+      this.prisma.loan.groupBy({ by: ['status'], _count: { _all: true } }),
+      this.prisma.loan.aggregate({
+        where: { status: { in: ['active', 'overdue'] } },
+        _sum: { totalDue: true, paidAmount: true },
+      }),
+      this.prisma.tenant.count({
+        where: { status: 'pending_verification' },
+      }),
+    ]);
 
-    const tenantCounts = Object.fromEntries(
-      tenants.map((g) => [g.status, g._count._all]),
-    );
-    const out =
-      (outstanding._sum.totalDue ?? 0n) - (outstanding._sum.paidAmount ?? 0n);
+    const tenantCounts = Object.fromEntries(tenants.map((g) => [g.status, g._count._all]));
+    const out = (outstanding._sum.totalDue ?? 0n) - (outstanding._sum.paidAmount ?? 0n);
 
     return {
       tenants: {
@@ -476,44 +478,63 @@ export class AdminService {
       },
       clients,
       users,
-      loans: Object.fromEntries(
-        loans.map((g) => [g.status, g._count._all]),
-      ) as Record<string, number>,
+      loans: Object.fromEntries(loans.map((g) => [g.status, g._count._all])) as Record<
+        string,
+        number
+      >,
       outstandingMinor: (out > 0n ? out : 0n).toString(),
       pendingVerifications,
     };
   }
 
-  /** Tenant summary for the overview grid — portfolio + status per lender. */
+  /**
+   * Tenant summary for the overview grid — portfolio + status per lender.
+   *
+   * Three aggregate queries total, grouped by tenant, then joined in memory.
+   * The earlier per-tenant loop cost 3 queries per lender (600 round trips for
+   * a 200-lender grid) and grew with every signup.
+   */
   async tenantsWithStats() {
-    const tenants = await this.listTenants();
-    return Promise.all(
-      tenants.map(async (t) => {
-        const [loans, outstanding, clientCount] = await Promise.all([
-          this.prisma.loan.groupBy({
-            by: ['status'],
-            where: { tenantId: t.id },
-            _count: { _all: true },
-          }),
-          this.prisma.loan.aggregate({
-            where: { tenantId: t.id, status: { in: ['active', 'overdue'] } },
-            _sum: { totalDue: true, paidAmount: true },
-          }),
-          this.prisma.clientLenderLink.count({ where: { tenantId: t.id } }),
-        ]);
-        const out =
-          (outstanding._sum.totalDue ?? 0n) -
-          (outstanding._sum.paidAmount ?? 0n);
-        return {
-          ...t,
-          clients: clientCount,
-          loanCounts: Object.fromEntries(
-            loans.map((g) => [g.status, g._count._all]),
-          ) as Record<string, number>,
-          outstandingMinor: (out > 0n ? out : 0n).toString(),
-        };
+    const [tenants, loanGroups, outstandingGroups, clientCounts] = await Promise.all([
+      this.listTenants(),
+      this.prisma.loan.groupBy({
+        by: ['tenantId', 'status'],
+        _count: { _all: true },
       }),
+      this.prisma.loan.groupBy({
+        by: ['tenantId'],
+        where: { status: { in: ['active', 'overdue'] } },
+        _sum: { totalDue: true, paidAmount: true },
+      }),
+      this.prisma.clientLenderLink.groupBy({
+        by: ['tenantId'],
+        _count: { _all: true },
+      }),
+    ]);
+
+    const loansByTenant = new Map<string, Record<string, number>>();
+    for (const g of loanGroups) {
+      const bucket = loansByTenant.get(g.tenantId) ?? {};
+      bucket[g.status] = g._count._all;
+      loansByTenant.set(g.tenantId, bucket);
+    }
+    const outstandingByTenant = new Map(
+      outstandingGroups.map((g) => [
+        g.tenantId,
+        (g._sum.totalDue ?? 0n) - (g._sum.paidAmount ?? 0n),
+      ]),
     );
+    const clientsByTenant = new Map(clientCounts.map((g) => [g.tenantId, g._count._all]));
+
+    return tenants.map((t) => {
+      const out = outstandingByTenant.get(t.id) ?? 0n;
+      return {
+        ...t,
+        clients: clientsByTenant.get(t.id) ?? 0,
+        loanCounts: loansByTenant.get(t.id) ?? {},
+        outstandingMinor: (out > 0n ? out : 0n).toString(),
+      };
+    });
   }
 
   // ─────────────── platform-wide borrower oversight ───────────────
@@ -563,6 +584,126 @@ export class AdminService {
    * Cross-platform borrower detail for the oversight drawer. A PII read —
    * audited every time (same pattern as the owner-identity reveal above).
    */
+  /**
+   * Kumvwa-360 — the consolidated borrower record across every lender.
+   *
+   * PLATFORM ONLY. A lender must never reach this: it aggregates a person's
+   * behaviour with lenders that are none of another lender's business. The
+   * controller is `@Roles('platform_admin')` and every read is audited as PII.
+   * The score itself is a pure, tested rule in `@kumvwa/core`.
+   */
+  async borrower360(id: string, actorId: string) {
+    const client = await this.prisma.client.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        phone: true,
+        createdAt: true,
+        lenderLinks: {
+          select: {
+            createdAt: true,
+            tenant: { select: { id: true, name: true, status: true } },
+          },
+          orderBy: { createdAt: 'asc' },
+        },
+        loans: {
+          select: {
+            id: true,
+            loanRef: true,
+            tenantId: true,
+            status: true,
+            principal: true,
+            totalDue: true,
+            paidAmount: true,
+            termCount: true,
+            createdAt: true,
+            tenant: { select: { name: true } },
+            installments: {
+              select: {
+                seq: true,
+                dueDate: true,
+                amount: true,
+                paidAmount: true,
+                penaltyMinor: true,
+                paidAt: true,
+              },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+    });
+    if (!client) throw new NotFoundException('Client not found');
+
+    await this.audit.record({
+      actorId,
+      action: 'pii.read',
+      description: 'Platform admin opened the Kumvwa-360 borrower record',
+      entity: 'Client',
+      entityId: id,
+      diff: { context: 'admin.borrower_360' },
+    });
+
+    const behaviour = scoreBorrower(
+      client.loans.map((l) => ({
+        status: l.status,
+        termCount: l.termCount,
+        installments: l.installments.map((i) => ({
+          seq: i.seq,
+          dueDate: i.dueDate,
+          amountMinor: i.amount,
+          paidAmountMinor: i.paidAmount,
+          penaltyMinor: i.penaltyMinor,
+          paidAt: i.paidAt,
+        })),
+      })),
+    );
+
+    // Exposure per lender, computed here rather than fetched per tenant: this
+    // is the one place allowed to see all of them at once.
+    const exposure = client.lenderLinks.map((link) => {
+      const mine = client.loans.filter((l) => l.tenantId === link.tenant.id);
+      let outstanding = 0n;
+      let borrowed = 0n;
+      for (const loan of mine) {
+        borrowed += loan.principal;
+        for (const i of loan.installments) {
+          const owed = i.amount + i.penaltyMinor - i.paidAmount;
+          if (owed > 0n) outstanding += owed;
+        }
+      }
+      return {
+        lenderId: link.tenant.id,
+        lenderName: link.tenant.name,
+        lenderStatus: link.tenant.status,
+        linkedAt: link.createdAt,
+        loans: mine.length,
+        borrowed: minorToKwacha(borrowed),
+        outstanding: minorToKwacha(outstanding),
+      };
+    });
+
+    return {
+      clientId: client.id,
+      name: `${client.firstName} ${client.lastName}`.trim(),
+      phone: client.phone,
+      onPlatformSince: client.createdAt,
+      behaviour,
+      exposure,
+      recentLoans: client.loans.slice(0, 10).map((l) => ({
+        id: l.id,
+        loanRef: l.loanRef,
+        lenderName: l.tenant.name,
+        status: l.status,
+        principal: minorToKwacha(l.principal),
+        paid: minorToKwacha(l.paidAmount),
+        createdAt: l.createdAt,
+      })),
+    };
+  }
+
   async clientDetail(id: string, actorId: string) {
     const client = await this.prisma.client.findUnique({
       where: { id },
@@ -583,7 +724,14 @@ export class AdminService {
             installments: { select: { amount: true, paidAmount: true, penaltyMinor: true } },
             tenant: { select: { id: true, name: true, status: true } },
             repayments: {
-              select: { id: true, amount: true, kind: true, method: true, reference: true, createdAt: true },
+              select: {
+                id: true,
+                amount: true,
+                kind: true,
+                method: true,
+                reference: true,
+                createdAt: true,
+              },
               orderBy: { createdAt: 'desc' },
             },
           },
@@ -652,7 +800,7 @@ export class AdminService {
       })),
       accountStatus: client.user?.status ?? 'no_account',
       // NRC faces are stored tenant-less, so they appear in no lender's
-      // attachment list — this drawer is where an admin sees them.
+      // attachment list, this drawer is where an admin sees them.
       documents: await this.clientDocuments(client),
       loans: outstanding,
     };
@@ -688,7 +836,7 @@ export class AdminService {
     return rows
       .map((row) => ({
         ...row,
-        side: (row.id === client.nrcPhotoFileId ? 'front' : 'back') as NrcSide,
+        side: row.id === client.nrcPhotoFileId ? ('front' as const) : ('back' as const),
       }))
       .sort((a, b) => (a.side === b.side ? 0 : a.side === 'front' ? -1 : 1));
   }
@@ -698,19 +846,14 @@ export class AdminService {
    * link, so this is scoped by the client id alone (role-gated at the
    * controller) and audited as a PII read — same contract as ownerIdentity.
    */
-  async clientNrcPhotoUrl(
-    clientId: string,
-    actorId: string,
-    side: NrcSide = 'front',
-  ) {
+  async clientNrcPhotoUrl(clientId: string, actorId: string, side: NrcSide = 'front') {
     const client = await this.prisma.client.findUnique({
       where: { id: clientId },
       select: { id: true, nrcPhotoFileId: true, nrcBackPhotoFileId: true },
     });
     if (!client) throw new NotFoundException('Client not found');
 
-    const fileId =
-      side === 'back' ? client.nrcBackPhotoFileId : client.nrcPhotoFileId;
+    const fileId = side === 'back' ? client.nrcBackPhotoFileId : client.nrcPhotoFileId;
     if (!fileId) throw new NotFoundException(`No NRC ${side} photo on file`);
 
     const file = await this.prisma.file.findUnique({ where: { id: fileId } });
@@ -766,20 +909,14 @@ export class AdminService {
    * enable simply flips the flag back. Platform admins are protected — that
    * account class is the break-glass path.
    */
-  async setUserStatus(
-    actorId: string,
-    userId: string,
-    status: 'active' | 'disabled',
-  ) {
+  async setUserStatus(actorId: string, userId: string, status: 'active' | 'disabled') {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { id: true, role: true, status: true, tenantId: true },
     });
     if (!user) throw new NotFoundException('User not found');
     if (user.role === 'platform_admin') {
-      throw new ForbiddenException(
-        'Platform admin accounts cannot be disabled from this console',
-      );
+      throw new ForbiddenException('Platform admin accounts cannot be disabled from this console');
     }
     if (user.status === status) return { id: user.id, status };
 
@@ -811,15 +948,9 @@ export class AdminService {
    * the tenant detail document. Activation uses the same required business
    * information checks as the review endpoint.
    */
-  async setStatus(
-    actorId: string,
-    tenantId: string,
-    status: TenantStatus,
-  ) {
+  async setStatus(actorId: string, tenantId: string, status: TenantStatus) {
     if (!TENANT_STATUSES.includes(status)) {
-      throw new BadRequestException(
-        `status must be one of: ${TENANT_STATUSES.join(', ')}`,
-      );
+      throw new BadRequestException(`status must be one of: ${TENANT_STATUSES.join(', ')}`);
     }
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
@@ -888,9 +1019,7 @@ export class AdminService {
         status === 'active'
           ? 'Your account is active'
           : `Your account is now ${status.replaceAll('_', ' ')}`,
-        status === 'active'
-          ? 'You can lend on Kumvwa again.'
-          : 'Contact support for details.',
+        status === 'active' ? 'You can lend on Kumvwa again.' : 'Contact support for details.',
         { tenantId, status },
       );
     }

@@ -4,13 +4,17 @@ import 'package:go_router/go_router.dart';
 
 import 'package:kumvwa_finance/core/config/env.dart';
 import 'package:kumvwa_finance/core/dev/loaders_preview_screen.dart';
+import 'package:kumvwa_finance/core/navigation/back.dart';
+import 'package:kumvwa_finance/core/storage/last_route_store.dart';
 import 'package:kumvwa_finance/core/widgets/client_shell.dart';
+import 'package:kumvwa_finance/core/widgets/secure_screen.dart';
 import 'package:kumvwa_finance/features/auth/presentation/auth_controller.dart';
 import 'package:kumvwa_finance/features/auth/presentation/client_gate.dart';
 import 'package:kumvwa_finance/features/auth/presentation/screens/lender_register_screen.dart';
+import 'package:kumvwa_finance/features/auth/presentation/password_reset_controller.dart';
 import 'package:kumvwa_finance/features/auth/presentation/screens/login_screen.dart';
-import 'package:kumvwa_finance/features/auth/presentation/screens/lender_login_screen.dart';
 import 'package:kumvwa_finance/features/auth/presentation/screens/org_registration_success_screen.dart';
+import 'package:kumvwa_finance/features/auth/presentation/screens/password_reset_screen.dart';
 import 'package:kumvwa_finance/features/auth/presentation/screens/role_select_screen.dart';
 import 'package:kumvwa_finance/features/auth/presentation/screens/splash_screen.dart';
 import 'package:kumvwa_finance/features/lender/presentation/screens/lender_clients_screen.dart';
@@ -20,11 +24,14 @@ import 'package:kumvwa_finance/features/lender/presentation/screens/lender_home_
 import 'package:kumvwa_finance/features/lender/presentation/screens/lender_loan_detail_screen.dart';
 import 'package:kumvwa_finance/features/lender/presentation/screens/lender_profile_screen.dart';
 import 'package:kumvwa_finance/features/lender/presentation/screens/lender_requests_screen.dart';
+import 'package:kumvwa_finance/features/wallet/presentation/screens/lender_wallet_screen.dart';
 import 'package:kumvwa_finance/features/lender/presentation/widgets/lender_shell.dart';
 import 'package:kumvwa_finance/features/notifications/presentation/screens/notifications_screen.dart';
 import 'package:kumvwa_finance/features/notifications/presentation/screens/notification_detail_screen.dart';
 import 'package:kumvwa_finance/features/clients/presentation/screens/client_invite_screen.dart';
 import 'package:kumvwa_finance/features/clients/presentation/screens/invite_code_screen.dart';
+import 'package:kumvwa_finance/features/clients/presentation/screens/lender_detail_screen.dart';
+import 'package:kumvwa_finance/features/clients/presentation/screens/my_lenders_screen.dart';
 import 'package:kumvwa_finance/features/clients/presentation/screens/lender_invite_client_screen.dart';
 import 'package:kumvwa_finance/features/loans/presentation/screens/client_home_screen.dart';
 import 'package:kumvwa_finance/features/legal/data/legal_documents_repository.dart';
@@ -49,7 +56,7 @@ import 'package:kumvwa_finance/features/profile/presentation/screens/complete_pr
 ///
 /// Pure so the rules can be tested without standing up the router: [status]
 /// and [needsProfile] come from the session, [registration] is the server's
-/// gate — null while it is still loading, which is deliberately permissive.
+/// gate, null while it is still loading, which is deliberately permissive.
 String? appRedirect({
   required AuthStatus status,
   required bool needsProfile,
@@ -65,7 +72,15 @@ String? appRedirect({
   // straight back to `/c/home` (or `/lender/home`) and never opened.
   if (location.startsWith('/legal')) return null;
 
-  const preLogin = ['/splash', '/login', '/register', '/invite'];
+  // Recovery lives behind the same gate as sign-in: someone who cannot get in
+  // is, by definition, unauthenticated.
+  const preLogin = [
+    '/splash',
+    '/login',
+    '/register',
+    '/invite',
+    '/forgot-password',
+  ];
 
   return switch (status) {
     AuthStatus.restoring => location == '/splash' ? null : '/splash',
@@ -90,23 +105,12 @@ String? appRedirect({
         return '/c/home';
       }
 
-      if (needsProfile) {
-        final clearingLoan = registration?.owesThenRegisters ?? false;
-        final allowedWhileIncomplete = clearingLoan
-            ? [
-                '/c/complete-profile',
-                '/c/profile',
-                '/c/home',
-                '/c/loan/',
-                '/c/history',
-                '/c/alerts',
-                '/invite',
-              ]
-            : ['/c/complete-profile', '/c/register', '/c/profile', '/invite'];
-        return allowedWhileIncomplete.any(location.startsWith)
-            ? null
-            : '/c/complete-profile';
-      }
+      // Profile completion is no longer a login gate. Invited borrowers join
+      // with a name and phone and land on their dashboard; each lender's
+      // checklist is asked for at the point they apply (see
+      // `borrowerRequirementsProvider`). The wizard stays reachable at
+      // /c/complete-profile and /c/register, linked from the apply screen and
+      // the profile — just never forced.
       return location.startsWith('/c') || location.startsWith('/invite')
           ? null
           : '/c/home';
@@ -119,22 +123,47 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   // re-evaluates redirects.
   final refresh = ValueNotifier(0);
   ref.listen(authControllerProvider, (_, _) => refresh.value++);
-  // The registration gate is fetched asynchronously, so a redirect that runs
-  // before it resolves would otherwise see "unknown" and lock the borrower out
-  // of the pay surface. Re-run the redirects the moment it lands.
-  ref.listen(clientGateProvider, (_, _) => refresh.value++);
   ref.onDispose(refresh.dispose);
 
-  return GoRouter(
-    initialLocation: '/splash',
+  // Resume where the user left off when the app is opened cold. The location
+  // only seeds the stack — `redirect` below still decides whether this user may
+  // be there, so an expired session or a role change wins.
+  final lastRoute = ref.read(lastRouteStoreProvider);
+
+  final router = GoRouter(
+    initialLocation: lastRoute.read() ?? '/splash',
     refreshListenable: refresh,
     redirect: (context, state) {
+      // The manifest accepts one custom-scheme shape, `kumvwa://invite/<token>`,
+      // so the token arrives as the URI host path. Map it onto the route the
+      // app actually serves. Nothing else off the wire is routable this way.
+      final incoming = state.uri;
+      if (incoming.scheme == 'kumvwa' && incoming.host == 'invite') {
+        final token = incoming.pathSegments.firstWhere(
+          (segment) => segment.isNotEmpty,
+          orElse: () => '',
+        );
+        if (token.isNotEmpty) return '/invite/${Uri.encodeComponent(token)}';
+      }
+
       final auth = ref.read(authControllerProvider);
+
+      // Only the registration redirect needs the gate, and only a signed-in
+      // borrower has a bearer token to call it with. Reading the gate on every
+      // redirect (including while the splash was still restoring the session)
+      // fired `/clients/me` before `restoreTokens()` and surfaced "Missing
+      // bearer token" on the home screen.
+      final needsGate =
+          auth.status == AuthStatus.authenticated &&
+          auth.session?.role != 'business' &&
+          state.matchedLocation.startsWith('/c/register');
       return appRedirect(
         status: auth.status,
         needsProfile: auth.session?.needsProfile ?? false,
         location: state.matchedLocation,
-        registration: ref.read(clientGateProvider).valueOrNull?.registration,
+        registration: needsGate
+            ? ref.read(clientGateProvider).valueOrNull?.registration
+            : null,
         role: auth.session?.role,
       );
     },
@@ -150,9 +179,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (_, _) => const LoginScreen(),
       ),
       GoRoute(
-        path: '/login/lender',
-        name: 'lender-login',
-        builder: (_, _) => const LenderLoginScreen(),
+        path: '/forgot-password',
+        name: 'forgot-password',
+        builder: (_, state) => PasswordResetScreen(
+          initialAudience: state.uri.queryParameters['audience'] == 'lender'
+              ? ResetAudience.lender
+              : ResetAudience.borrower,
+          initialIdentifier: state.uri.queryParameters['identifier'] ?? '',
+        ),
       ),
       GoRoute(
         path: '/register/client',
@@ -213,8 +247,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: ':id',
                     name: 'lender-client-detail',
-                    builder: (_, state) => LenderClientDetailScreen(
-                      clientId: state.pathParameters['id']!,
+                    builder: (_, state) => SecureScreen(
+                      child: LenderClientDetailScreen(
+                        clientId: state.pathParameters['id']!,
+                      ),
                     ),
                   ),
                 ],
@@ -233,12 +269,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
+                path: '/lender/wallet',
+                name: 'lender-wallet',
+                builder: (_, _) => const LenderWalletScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
                 path: '/lender/alerts',
                 name: 'lender-alerts',
-                builder: (_, _) => const NotificationsScreen(
-                  role: 'lender',
-                  embedded: true,
-                ),
+                builder: (_, _) =>
+                    const NotificationsScreen(role: 'lender', embedded: true),
               ),
             ],
           ),
@@ -263,8 +306,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/lender/loans/:id',
         name: 'lender-loan-detail',
-        builder: (_, state) =>
-            LenderLoanDetailScreen(loanId: state.pathParameters['id']!),
+        builder: (_, state) => RootBackScope(
+          child: SecureScreen(
+            child: LenderLoanDetailScreen(loanId: state.pathParameters['id']!),
+          ),
+        ),
       ),
       // Dev-only: never registered in release, so the loaders preview
       // cannot ship.
@@ -276,34 +322,69 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
 
       // ---------- client loan detail (full-screen push) ----------
+      // Root-level screens are wrapped in [RootBackScope]: restored on their
+      // own after a cold start there is no tab underneath to pop back to.
       GoRoute(
         path: '/c/loan/:id',
         name: 'client-loan-detail',
-        builder: (_, state) =>
-            ClientLoanDetailScreen(loanId: state.pathParameters['id']!),
+        builder: (_, state) => RootBackScope(
+          child: SecureScreen(
+            child: ClientLoanDetailScreen(loanId: state.pathParameters['id']!),
+          ),
+        ),
       ),
 
       // ---------- client loan request form ----------
       GoRoute(
         path: '/c/request',
         name: 'client-request-loan',
-        builder: (_, _) => const ClientRequestLoanScreen(),
+        builder: (_, state) => RootBackScope(
+          child: SecureScreen(child: const ClientRequestLoanScreen()),
+        ),
+      ),
+
+      // The borrower's own lender list + invites. Reached from Profile, and
+      // pushed rather than a tab so it gets a real back button.
+      GoRoute(
+        path: '/c/lenders',
+        name: 'client-lenders',
+        builder: (_, _) =>
+            const RootBackScope(child: SecureScreen(child: MyLendersScreen())),
+      ),
+
+      // One lender's own workspace: requirements and loans are filtered to it.
+      GoRoute(
+        path: '/c/lenders/:id',
+        name: 'client-lender-detail',
+        builder: (_, state) => RootBackScope(
+          child: SecureScreen(
+            child: LenderDetailScreen(lenderId: state.pathParameters['id']!),
+          ),
+        ),
       ),
 
       // ---------- client loan request detail (read-only for borrower) ----------
       GoRoute(
         path: '/c/request/:id',
         name: 'client-request-detail',
-        builder: (_, state) =>
-            LoanRequestDetailScreen(requestId: state.pathParameters['id']!),
+        builder: (_, state) => RootBackScope(
+          child: SecureScreen(
+            child: LoanRequestDetailScreen(
+              requestId: state.pathParameters['id']!,
+            ),
+          ),
+        ),
       ),
 
       // ---------- client loan request status (full-screen push) ----------
       GoRoute(
         path: '/c/request-status/:id',
         name: 'client-request-status',
-        builder: (_, state) =>
-            RequestStatusScreen(requestId: state.pathParameters['id']!),
+        builder: (_, state) => RootBackScope(
+          child: SecureScreen(
+            child: RequestStatusScreen(requestId: state.pathParameters['id']!),
+          ),
+        ),
       ),
 
       GoRoute(
@@ -320,7 +401,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/c/complete-profile',
         name: 'client-complete-profile',
-        builder: (_, _) => const CompleteProfileScreen(),
+        builder: (_, state) => CompleteProfileScreen(
+          returnAfterSave:
+              state.extra is Map &&
+              (state.extra as Map)['returnAfterSave'] == true,
+        ),
       ),
 
       // ---------- registration stepper (borrower) ----------
@@ -330,7 +415,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/c/register',
         name: 'client-register',
-        builder: (_, _) => const ProfileStepperScreen(),
+        // The lender checklist passes the field keys it still needs, so the
+        // wizard can show only those instead of the whole profile.
+        builder: (_, state) => ProfileStepperScreen(
+          requiredFields: state.extra is Set<String>
+              ? state.extra as Set<String>
+              : null,
+        ),
       ),
 
       // ---------- payment receipts ----------
@@ -341,9 +432,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/c/payments',
         name: 'client-payments',
-        builder: (_, state) => PaymentReceiptsScreen(
-          loanId: state.uri.queryParameters['loanId'],
-          loanRef: state.uri.queryParameters['loanRef'],
+        builder: (_, state) => RootBackScope(
+          child: SecureScreen(
+            child: PaymentReceiptsScreen(
+              loanId: state.uri.queryParameters['loanId'],
+              loanRef: state.uri.queryParameters['loanRef'],
+            ),
+          ),
         ),
       ),
 
@@ -353,8 +448,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/legal/:kind',
         name: 'legal-document',
-        builder: (_, state) => LegalDocumentScreen(
-          kind: LegalDocumentKind.parse(state.pathParameters['kind'] ?? 'terms'),
+        builder: (_, state) => RootBackScope(
+          child: LegalDocumentScreen(
+            kind: LegalDocumentKind.parse(
+              state.pathParameters['kind'] ?? 'terms',
+            ),
+          ),
         ),
       ),
 
@@ -403,4 +502,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+
+  // Record every location change so the next cold start can resume it. The
+  // store ignores the transient routes (splash, registration, dev), so this
+  // cannot strand anyone half-way through a flow.
+  void remember() {
+    lastRoute.save(router.routerDelegate.currentConfiguration.uri.toString());
+  }
+
+  router.routerDelegate.addListener(remember);
+  // Only the listener is torn down: `router.dispose()` here disposes the
+  // router's information provider while `MaterialApp.router` may still be
+  // mounted on it, which trips "used after being disposed" during teardown.
+  ref.onDispose(() => router.routerDelegate.removeListener(remember));
+
+  return router;
 });

@@ -1,4 +1,5 @@
 import { processBillingExpiry } from './jobs/billing-rollover';
+import { processBillingInvoices } from './jobs/billing-invoices';
 import { processPayoutQueue } from './jobs/disbursement-queue';
 import { processPushOutbox } from './jobs/push-fanout';
 import { processWebhookQueue } from './jobs/webhook-retrier';
@@ -18,6 +19,7 @@ async function tick(): Promise<void> {
     processPushOutbox(),
     processOverdue(),
     processBillingExpiry(),
+    processBillingInvoices(),
     // Watchdogs. In-flight charges are reconciled by the API's own sweep
     // (it holds the provider registry); these jobs make sure nothing in flight
     // is forgotten, and escalate anything unresolved for a human.

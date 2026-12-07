@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:kumvwa_finance/core/theme/app_fonts.dart';
 import 'package:dio/dio.dart';
 
 import 'package:kumvwa_finance/core/network/api_exception.dart';
@@ -21,7 +21,11 @@ import 'package:kumvwa_finance/features/profile/domain/client_profile.dart';
 /// complete and the loan features stay gated (via the router redirect)
 /// until the profile reaches 100%.
 class CompleteProfileScreen extends ConsumerStatefulWidget {
-  const CompleteProfileScreen({super.key});
+  const CompleteProfileScreen({super.key, this.returnAfterSave = false});
+
+  /// Opened from a lender's checklist: hand control back to that flow instead
+  /// of sending the borrower home.
+  final bool returnAfterSave;
 
   @override
   ConsumerState<CompleteProfileScreen> createState() =>
@@ -100,13 +104,35 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
             );
       }
 
-      if (profile.complete) {
+      // KYC (NRC / DOB / address) is only the first half of registration. The
+      // stepper still owes employment, income and next of kin, so the borrower
+      // is not "done" until BOTH gates pass, otherwise saving this screen
+      // marked them registered with half a profile.
+      final stepperOutstanding = profile.missingRegistrationFields.isNotEmpty;
+      if (profile.complete && !stepperOutstanding) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Profile complete. You can now request loans.'),
           ),
         );
-        context.go('/c/home');
+        if (widget.returnAfterSave) {
+          context.pop(true);
+        } else {
+          context.go('/c/home');
+        }
+      } else if (profile.complete) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Saved. A few more details are needed before you can request a loan.',
+            ),
+          ),
+        );
+        if (widget.returnAfterSave) {
+          context.pop(true);
+        } else {
+          context.go('/c/home');
+        }
       } else {
         // Reflect fresh `missing`/percent so the next build stops asking for
         // whatever was just saved.
@@ -210,6 +236,16 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: IconButton(
+              padding: EdgeInsets.zero,
+              tooltip: 'Back',
+              icon: const Icon(Icons.chevron_left_rounded),
+              onPressed: () =>
+                  context.canPop() ? context.pop() : context.go('/c/home'),
+            ),
+          ),
           Container(
             width: 60,
             height: 60,
@@ -227,7 +263,7 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
           const SizedBox(height: 18),
           Text(
             'Complete your profile',
-            style: GoogleFonts.poppins(
+            style: AppFonts.poppins(
               fontSize: 22,
               fontWeight: FontWeight.w700,
               color: AppColors.ink,

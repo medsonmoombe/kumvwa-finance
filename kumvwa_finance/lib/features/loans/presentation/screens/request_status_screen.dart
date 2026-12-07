@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:kumvwa_finance/core/theme/app_fonts.dart';
 import 'package:intl/intl.dart';
 
+import 'package:kumvwa_finance/core/navigation/back.dart';
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
 import 'package:kumvwa_finance/core/utils/format.dart';
+import 'package:kumvwa_finance/core/widgets/app_state.dart';
+import 'package:kumvwa_finance/core/widgets/client_dome_header.dart';
+import 'package:kumvwa_finance/core/widgets/icon_tile.dart';
 import 'package:kumvwa_finance/features/loans/data/loan_requests_repository.dart';
 import 'package:kumvwa_finance/features/loans/data/loans_repository.dart';
 import 'package:kumvwa_finance/features/loans/domain/loan_request.dart';
@@ -25,34 +29,49 @@ class RequestStatusScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppColors.bg,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-      ),
       body: request.when(
-        loading: () => const Center(
-          child: SizedBox(
-            width: 26,
-            height: 26,
-            child: CircularProgressIndicator(strokeWidth: 2.5),
+        loading: () => _frame(
+          context,
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 120),
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
           ),
         ),
         error: (_, _) => _ErrorView(requestId: requestId),
-        data: (r) => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 32),
-          children: [
-            switch (r.status) {
-              LoanRequestStatus.pending => _PendingView(request: r),
-              LoanRequestStatus.approved => _ApprovedView(request: r),
-              LoanRequestStatus.rejected => _RejectedView(request: r),
-            },
-          ],
+        data: (r) => _frame(
+          context,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                switch (r.status) {
+                  LoanRequestStatus.pending => _PendingView(request: r),
+                  LoanRequestStatus.approved => _ApprovedView(request: r),
+                  LoanRequestStatus.rejected => _RejectedView(request: r),
+                },
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
+
+  /// The dome is the first item of the page's own list, so it scrolls away with
+  /// the status card instead of sitting pinned above it.
+  Widget _frame(BuildContext context, Widget child) => ListView(
+    physics: const AlwaysScrollableScrollPhysics(),
+    padding: EdgeInsets.zero,
+    children: [
+      ClientDomeHeader(
+        title: 'Application status',
+        subtitle: 'How your application is progressing',
+        onBack: () => popOrGoHome(context),
+      ),
+      child,
+    ],
+  );
 }
 
 class _ErrorView extends ConsumerWidget {
@@ -63,15 +82,20 @@ class _ErrorView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
       children: [
-        const SizedBox(height: 90),
-        const Center(child: Text('Could not load this application')),
-        const SizedBox(height: 14),
-        Center(
-          child: ElevatedButton(
-            onPressed: () => ref.invalidate(loanRequestByIdProvider(requestId)),
-            child: const Text('Retry'),
-          ),
+        ClientDomeHeader(
+          title: 'Application status',
+          onBack: () => popOrGoHome(context),
+        ),
+        AppStateView(
+          icon: Icons.cloud_off_outlined,
+          title: 'Could not load this application',
+          message: 'Check your connection and try again.',
+          tone: TileTone.red,
+          actionLabel: 'Try again',
+          onAction: () => ref.invalidate(loanRequestByIdProvider(requestId)),
         ),
       ],
     );
@@ -80,7 +104,7 @@ class _ErrorView extends ConsumerWidget {
 
 // ---------- shared chrome ----------
 
-/// 82px tinted disc with a 52px solid inner disc carrying the status icon —
+/// 82px tinted disc with a 52px solid inner disc carrying the status icon,
 /// the mockup's "medal" that sits above every status headline.
 class _Medal extends StatelessWidget {
   const _Medal({required this.outer, required this.solid, required this.icon});
@@ -127,7 +151,7 @@ class _HeroTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = GoogleFonts.poppins(
+    final style = AppFonts.poppins(
       fontSize: 19,
       fontWeight: FontWeight.w700,
       color: AppColors.ink,
@@ -259,7 +283,7 @@ class _PrimaryButton extends StatelessWidget {
           elevation: 0,
           backgroundColor: color,
           foregroundColor: Colors.white,
-          textStyle: GoogleFonts.poppins(
+          textStyle: AppFonts.poppins(
             fontSize: 15,
             fontWeight: FontWeight.w700,
           ),
@@ -300,7 +324,7 @@ class _GhostButton extends StatelessWidget {
           backgroundColor: Colors.white,
           foregroundColor: AppColors.ink2,
           side: const BorderSide(color: AppColors.line, width: 1.5),
-          textStyle: GoogleFonts.poppins(
+          textStyle: AppFonts.poppins(
             fontSize: 15,
             fontWeight: FontWeight.w700,
           ),
@@ -549,7 +573,7 @@ class _ApprovedView extends ConsumerWidget {
         const SizedBox(height: 6),
         _HeroSub(
           '${request.lenderName} approved your application. '
-          'The money is ready — your loan is now active.',
+          'The money is ready: your loan is now active.',
         ),
         const SizedBox(height: 22),
         _Receipt(rows: rows),
@@ -633,7 +657,7 @@ class _RejectedView extends ConsumerWidget {
               children: [
                 Text(
                   "Lender's feedback",
-                  style: GoogleFonts.poppins(
+                  style: AppFonts.poppins(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 1.1,
@@ -679,7 +703,7 @@ class _RejectedView extends ConsumerWidget {
           number: '1',
           title: approved == null
               ? 'Apply for a smaller amount next time'
-              : "Apply for a smaller amount — you're still approved for "
+              : "Apply for a smaller amount: you're still approved for "
                     '$approved',
         ),
         const SizedBox(height: 12),
@@ -729,7 +753,7 @@ class _Tip extends StatelessWidget {
           alignment: Alignment.center,
           child: Text(
             number,
-            style: GoogleFonts.poppins(
+            style: AppFonts.poppins(
               fontSize: 12,
               fontWeight: FontWeight.w800,
               color: AppColors.blue600,

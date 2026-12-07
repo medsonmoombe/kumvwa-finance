@@ -12,6 +12,8 @@ import 'package:kumvwa_finance/core/theme/app_text.dart';
 Future<T?> showAppSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
+  String? title,
+  String? subtitle,
   bool dismissible = true,
 }) {
   return showModalBottomSheet<T>(
@@ -21,8 +23,12 @@ Future<T?> showAppSheet<T>({
     enableDrag: dismissible,
     backgroundColor: Colors.transparent,
     barrierColor: const Color(0x590D1B3E),
-    builder: (ctx) =>
-        AppSheet(scrollable: true, child: Builder(builder: builder)),
+    builder: (ctx) => AppSheet(
+      scrollable: true,
+      title: title,
+      subtitle: subtitle,
+      child: Builder(builder: builder),
+    ),
   );
 }
 

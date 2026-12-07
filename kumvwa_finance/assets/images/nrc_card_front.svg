@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 202" width="320" height="202" fill="none">
+  <rect x="2" y="2" width="316" height="198" rx="18" fill="#F7FAFF"/>
+  <rect x="2" y="2" width="316" height="198" rx="18" stroke="#C9D8EE" stroke-width="3"/>
+  <!-- Country band -->
+  <path d="M2 20a18 18 0 0 1 18-18h280a18 18 0 0 1 18 18v22H2V20Z" fill="#0A1C3A"/>
+  <rect x="20" y="15" width="96" height="9" rx="4.5" fill="#F4C24C"/>
+  <rect x="20" y="29" width="62" height="5" rx="2.5" fill="#FFF" opacity=".55"/>
+  <circle cx="288" cy="26" r="8" fill="#F4C24C" opacity=".9"/>
+  <!-- Portrait -->
+  <rect x="20" y="58" width="78" height="96" rx="10" fill="#E3ECFA" stroke="#B9CCE8" stroke-width="2"/>
+  <circle cx="59" cy="92" r="16" fill="#9FBBE4"/>
+  <path d="M33 140c5-15 14-22 26-22s21 7 26 22" fill="#9FBBE4"/>
+  <!-- Data lines -->
+  <rect x="114" y="62" width="150" height="10" rx="5" fill="#C6D8F2"/>
+  <rect x="114" y="82" width="112" height="8" rx="4" fill="#DCE7F7"/>
+  <rect x="114" y="100" width="132" height="8" rx="4" fill="#DCE7F7"/>
+  <rect x="114" y="118" width="88" height="8" rx="4" fill="#DCE7F7"/>
+  <!-- Signature / number strip -->
+  <rect x="20" y="166" width="244" height="8" rx="4" fill="#E6EEFA"/>
+  <circle cx="292" cy="170" r="10" fill="#2ECC71" opacity=".22"/>
+</svg>

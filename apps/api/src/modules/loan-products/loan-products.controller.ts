@@ -32,11 +32,7 @@ export class LoanProductsController {
   }
 
   @Patch(':id')
-  update(
-    @CurrentUser() u: TokenClaims,
-    @Param('id') id: string,
-    @Body() dto: UpdateProductDto,
-  ) {
+  update(@CurrentUser() u: TokenClaims, @Param('id') id: string, @Body() dto: UpdateProductDto) {
     return this.products.update(u.tenantId!, u.sub, id, dto);
   }
 }

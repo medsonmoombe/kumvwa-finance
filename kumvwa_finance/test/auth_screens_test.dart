@@ -1,55 +1,106 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl_phone_field/intl_phone_field.dart';
-import 'package:google_fonts/google_fonts.dart';
 
-import 'package:kumvwa_finance/core/config/env.dart';
 import 'package:kumvwa_finance/core/widgets/app_button.dart';
-import 'package:kumvwa_finance/core/widgets/app_card.dart';
 import 'package:kumvwa_finance/core/widgets/app_field.dart';
 import 'package:kumvwa_finance/core/widgets/app_phone_field.dart';
-import 'package:kumvwa_finance/core/widgets/brand_tile.dart';
 import 'package:kumvwa_finance/features/auth/data/auth_repository.dart';
 import 'package:kumvwa_finance/features/auth/domain/user_session.dart';
 import 'package:kumvwa_finance/features/auth/presentation/auth_controller.dart';
+import 'package:kumvwa_finance/features/auth/presentation/password_reset_controller.dart';
 import 'package:kumvwa_finance/features/auth/presentation/screens/login_screen.dart';
+import 'package:kumvwa_finance/features/auth/presentation/screens/password_reset_screen.dart';
 import 'package:kumvwa_finance/features/auth/presentation/screens/splash_screen.dart';
 
-/// Screen-level guards for the two screens the design system was proven on.
+/// Screen-level guards for sign-in and recovery.
 ///
-/// The foundation has its own geometry tests; what these cover is the wiring:
-/// that the screen actually uses the new components, that validation still
-/// blocks a submit, and that neither screen overflows on the narrowest phone the
-/// app supports. `flutter test` substitutes a font whose glyphs are all a full
-/// em square, so text here measures ~1.7x its real width — anything that fits
-/// here has real slack on a device.
+/// `flutter test` substitutes a font whose glyphs are a full em square, so text
+/// here measures wider than Poppins on a device: anything that fits at 320dp in
+/// these tests has real slack on a phone.
 class _FakeAuthRepository implements AuthRepository {
-  _FakeAuthRepository({this.onLogin});
+  final List<({String phone, String password})> logins = [];
+  final List<({String? phone, String? email})> resetRequests = [];
+  final List<({String phone, String code})> resetVerifications = [];
+  final List<
+    ({
+      String? phone,
+      String? email,
+      String? code,
+      String? otpToken,
+      String newPassword,
+    })
+  >
+  resets = [];
 
-  final Future<UserSession> Function(String phone, String password)? onLogin;
-  final List<({String phone, String password})> calls = [];
+  Object? loginError;
+
+  static const _session = UserSession(
+    token: 'token',
+    userId: 'user',
+    displayName: 'Mwansa Bwalya',
+    phone: '+260971234567',
+    role: 'client',
+  );
 
   @override
-  Future<UserSession> login({required String phone, required String password}) {
-    calls.add((phone: phone, password: password));
-    return onLogin?.call(phone, password) ??
-        Future<UserSession>.error(const AuthException('nope'));
+  Future<UserSession> login({
+    required String phone,
+    required String password,
+  }) async {
+    logins.add((phone: phone, password: password));
+    final failure = loginError;
+    if (failure != null) throw failure;
+    return _session;
+  }
+
+  @override
+  Future<String?> requestPasswordReset({String? phone, String? email}) async {
+    resetRequests.add((phone: phone, email: email));
+    return '123456';
+  }
+
+  @override
+  Future<String> verifyPasswordResetCode({
+    required String phone,
+    required String code,
+  }) async {
+    resetVerifications.add((phone: phone, code: code));
+    return 'otp-token';
+  }
+
+  @override
+  Future<void> resetPassword({
+    String? phone,
+    String? email,
+    String? code,
+    String? otpToken,
+    required String newPassword,
+  }) async {
+    resets.add((
+      phone: phone,
+      email: email,
+      code: code,
+      otpToken: otpToken,
+      newPassword: newPassword,
+    ));
   }
 
   @override
   Future<UserSession?> restoreSession() async => null;
 
   @override
-  Future<LenderSignInResult> loginLender({required String email, required String password}) =>
-      Future<LenderSignInResult>.error(const AuthException('nope'));
+  Future<LenderSignInResult> loginLender({
+    required String email,
+    required String password,
+  }) => Future<LenderSignInResult>.error(const AuthException('nope'));
 
   @override
-  Future<UserSession> verifyLenderOtp({required String preToken, required String code}) =>
-      Future<UserSession>.error(const AuthException('nope'));
+  Future<UserSession> verifyLenderOtp({
+    required String preToken,
+    required String code,
+  }) => Future<UserSession>.error(const AuthException('nope'));
 
   @override
   Future<UserSession> redeemLenderAccessCode(String code) =>
@@ -59,21 +110,17 @@ class _FakeAuthRepository implements AuthRepository {
   Future<void> logout() async {}
 
   @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  Future<UserSession?> refreshProfileImage() async => null;
 }
 
 void main() {
-  setUpAll(() {
-    GoogleFonts.config.allowRuntimeFetching = false;
-  });
+  setUpAll(() {});
 
   Future<void> pumpAt(
     WidgetTester tester,
     Widget child, {
-    Size size = const Size(360, 720),
-    AuthRepository? repo,
-    List<Override> extra = const [],
-    void Function(GoRouter)? onRouter,
+    Size size = const Size(360, 780),
+    _FakeAuthRepository? repo,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -83,26 +130,35 @@ void main() {
       initialLocation: '/',
       routes: [
         GoRoute(path: '/', builder: (_, _) => child),
+        GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
+        GoRoute(
+          path: '/forgot-password',
+          builder: (_, state) => PasswordResetScreen(
+            initialAudience: state.uri.queryParameters['audience'] == 'lender'
+                ? ResetAudience.lender
+                : ResetAudience.borrower,
+            initialIdentifier: state.uri.queryParameters['identifier'] ?? '',
+          ),
+        ),
         GoRoute(
           path: '/register/client',
-          builder: (_, _) => const Scaffold(body: Text('INVITE_ROUTE')),
+          builder: (_, _) => const Scaffold(body: Text('REGISTER_ROUTE')),
+        ),
+        GoRoute(
+          path: '/splash',
+          builder: (_, _) => const Scaffold(body: Text('SPLASH_ROUTE')),
         ),
       ],
     );
     addTearDown(router.dispose);
-    onRouter?.call(router);
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           splashHoldDurationProvider.overrideWithValue(Duration.zero),
-          // Always stub the repository. The real one reaches for secure storage
-          // and the network, which leaves a pending timer at teardown and turns
-          // every assertion in this file into a lie about the UI.
           authRepositoryProvider.overrideWithValue(
             repo ?? _FakeAuthRepository(),
           ),
-          ...extra,
         ],
         child: MaterialApp.router(routerConfig: router),
       ),
@@ -111,79 +167,77 @@ void main() {
   }
 
   group('SplashScreen', () {
-    testWidgets('heads with the brand lockup, pinned top-left', (
+    testWidgets('uses the brand mark and the shared button system', (
       tester,
     ) async {
       await pumpAt(tester, const SplashScreen());
 
-      // The header must draw the brand sheet itself, not a stand-in.
-      final image = tester.widget<Image>(find.byType(Image));
+      // The brand lockup is on the stage above the carousel.
       expect(
-        (image.image as AssetImage).assetName,
-        'assets/brand/kumvwa_finance.png',
-      );
-
-      // Small, and on the page gutter at the top — 18dp in, 16dp down. A wide
-      // lockup, so it is clearly wider than it is tall.
-      final logo = tester.getRect(find.byKey(SplashScreen.logoKey));
-      expect(logo.left, 18);
-      expect(logo.top, 16);
-      expect(logo.width, 120);
-      expect(logo.height, lessThan(logo.width));
-    });
-
-    testWidgets('shows the tagline and both calls to action', (tester) async {
-      await pumpAt(tester, const SplashScreen());
-
-      expect(find.text('Lending, made simple.'), findsOneWidget);
-      expect(find.widgetWithText(AppButton, 'Sign in'), findsOneWidget);
-      expect(
-        find.text("Don't have an account? Register here"),
+        find.byWidgetPredicate(
+          (w) =>
+              w is Image &&
+              (w.image as AssetImage).assetName ==
+                  'assets/images/kumvwa_logo.png',
+        ),
         findsOneWidget,
       );
+      expect(find.text('Borrow with confidence.'), findsOneWidget);
+      expect(find.widgetWithText(AppButton, 'Get Started'), findsOneWidget);
+      expect(find.widgetWithText(AppButton, 'Sign in'), findsOneWidget);
     });
 
-    testWidgets('does not overflow on the narrowest phone', (tester) async {
+    testWidgets('fits the narrowest phone without clipping the button', (
+      tester,
+    ) async {
       await pumpAt(tester, const SplashScreen(), size: const Size(320, 568));
+      expect(tester.takeException(), isNull);
+      expect(find.widgetWithText(AppButton, 'Get Started'), findsOneWidget);
+    });
+
+    testWidgets('fits a tall phone too', (tester) async {
+      await pumpAt(tester, const SplashScreen(), size: const Size(412, 915));
       expect(tester.takeException(), isNull);
     });
   });
 
   group('LoginScreen', () {
-    testWidgets('renders the two fields in the new style', (tester) async {
+    testWidgets('opens on the borrower form, with recovery one tap away', (
+      tester,
+    ) async {
       await pumpAt(tester, const LoginScreen());
 
-      // The phone field keeps its own widget so it can carry the locked
-      // +260 prefix; the password is a plain field.
       expect(find.byType(AppPhoneField), findsOneWidget);
-      expect(find.byType(AppField), findsOneWidget);
-      expect(find.text('Phone number'), findsOneWidget);
-      expect(find.text('Password'), findsOneWidget);
-      expect(find.byType(BrandLockup), findsOneWidget);
-      expect(find.text('Welcome back'), findsOneWidget);
-      // The API authenticates by phone, so the field must ask for one — and
-      // the country must be Zambia, locked, with no picker to wander into.
-      final phone = tester.widget<AppPhoneField>(find.byType(AppPhoneField));
-      expect(phone.controller.text, isEmpty);
-      final intl = tester.widget<IntlPhoneField>(find.byType(IntlPhoneField));
-      expect(intl.initialCountryCode, 'ZM');
-      expect(intl.showDropdownIcon, isFalse);
+      expect(find.text('Forgot password?'), findsOneWidget);
+      expect(find.text("I'm a lender"), findsOneWidget);
+      expect(find.widgetWithText(AppButton, 'Sign in'), findsOneWidget);
+      // Lender fields are not competing with the borrower form.
+      expect(find.text('Email'), findsNothing);
+    });
+
+    testWidgets('switches to email sign-in without leaving the screen', (
+      tester,
+    ) async {
+      await pumpAt(tester, const LoginScreen());
+
+      await tester.tap(find.text("I'm a lender"));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AppPhoneField), findsNothing);
+      expect(find.widgetWithText(AppField, 'Email'), findsOneWidget);
+      expect(find.text('Sign in as a borrower'), findsOneWidget);
     });
 
     testWidgets('blocks an empty submit and names both fields', (tester) async {
       final repo = _FakeAuthRepository();
       await pumpAt(tester, const LoginScreen(), repo: repo);
 
-      await tester.tap(find.text('Log In'));
+      await tester.tap(find.widgetWithText(AppButton, 'Sign in'));
       await tester.pumpAndSettle();
 
       expect(find.text('Phone number is required'), findsOneWidget);
       expect(find.text('Password is required'), findsOneWidget);
-      expect(
-        repo.calls,
-        isEmpty,
-        reason: 'an invalid form must not hit the API',
-      );
+      expect(repo.logins, isEmpty);
     });
 
     testWidgets('submits the phone and password it was given', (tester) async {
@@ -192,87 +246,63 @@ void main() {
 
       await tester.enterText(find.byType(TextField).at(0), '971234567');
       await tester.enterText(find.byType(TextField).at(1), 'kumvwa123');
-      await tester.tap(find.text('Log In'));
+      await tester.tap(find.widgetWithText(AppButton, 'Sign in'));
       await tester.pumpAndSettle();
 
-      expect(repo.calls.single.phone, '971234567');
-      expect(repo.calls.single.password, 'kumvwa123');
+      expect(repo.logins.single.phone, '971234567');
+      expect(repo.logins.single.password, 'kumvwa123');
     });
 
-    testWidgets('surfaces a rejected sign-in in a notice, not a snackbar', (
+    testWidgets('shows a rejected sign-in under the password field', (
       tester,
     ) async {
-      final repo = _FakeAuthRepository(
-        onLogin: (_, _) =>
-            Future<UserSession>.error(const AuthException('Bad')),
-      );
+      final repo = _FakeAuthRepository()
+        ..loginError = const AuthException(
+          'Phone number or password is incorrect',
+        );
       await pumpAt(tester, const LoginScreen(), repo: repo);
 
       await tester.enterText(find.byType(TextField).at(0), '971234567');
-      await tester.enterText(find.byType(TextField).at(1), 'kumvwa123');
-      await tester.tap(find.text('Log In'));
+      await tester.enterText(find.byType(TextField).at(1), 'wrongpass');
+      await tester.tap(find.widgetWithText(AppButton, 'Sign in'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Could not sign in'), findsOneWidget);
-      expect(find.text('Bad'), findsOneWidget);
-      // The point of the test: the failure lands in the layout, not in a
-      // transient snackbar that would be gone before a user read it.
-      expect(find.byType(NoticeBanner), findsOneWidget);
+      // Inline: the message is part of the field, not a transient snackbar.
+      expect(
+        find.text('Phone number or password is incorrect'),
+        findsOneWidget,
+      );
       expect(find.byType(SnackBar), findsNothing);
     });
 
-    testWidgets('locks the fields and spins while submitting', (tester) async {
-      final gate = Completer<UserSession>();
-      final repo = _FakeAuthRepository(onLogin: (_, _) => gate.future);
-      await pumpAt(tester, const LoginScreen(), repo: repo);
-
-      await tester.enterText(find.byType(TextField).at(0), '971234567');
-      await tester.enterText(find.byType(TextField).at(1), 'kumvwa123');
-      await tester.tap(find.text('Log In'));
-      await tester.pump();
-
-      expect(find.byType(AppSpinner), findsOneWidget);
-      final fields = tester.widgetList<AppField>(find.byType(AppField));
-      expect(fields.every((f) => f.enabled), isFalse);
-
-      gate.completeError(const AuthException('done'));
-      await tester.pumpAndSettle();
-    });
-
-    testWidgets('hides the password behind an eye the user controls', (
+    testWidgets('routes "Forgot password?" to recovery with the typed phone', (
       tester,
     ) async {
       await pumpAt(tester, const LoginScreen());
 
-      expect(
-        tester.widget<TextField>(find.byType(TextField).at(1)).obscureText,
-        isTrue,
-      );
-      await tester.tap(find.byIcon(Icons.visibility_outlined));
+      await tester.enterText(find.byType(TextField).at(0), '971234567');
+      await tester.tap(find.text('Forgot password?'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Reset your password'), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
+    });
+
+    testWidgets('gives the password toggle a 48dp target', (tester) async {
+      await pumpAt(tester, const LoginScreen());
+
+      final eye = find.byTooltip('Show password');
+      expect(eye, findsOneWidget);
+      final size = tester.getSize(eye);
+      expect(size.width, greaterThanOrEqualTo(48));
+      expect(size.height, greaterThanOrEqualTo(48));
+
+      await tester.tap(eye);
       await tester.pump();
       expect(
         tester.widget<TextField>(find.byType(TextField).at(1)).obscureText,
         isFalse,
       );
-    });
-
-    testWidgets('routes a new borrower to the invite-code flow', (
-      tester,
-    ) async {
-      await pumpAt(tester, const LoginScreen());
-
-      await tester.tap(find.text('Enter an invite code'));
-      await tester.pumpAndSettle();
-      expect(find.text('INVITE_ROUTE'), findsOneWidget);
-    });
-
-    testWidgets('only prints credentials in a dev build', (tester) async {
-      await pumpAt(tester, const LoginScreen(), size: const Size(360, 1000));
-      if (Env.isDev && Env.useMocks) {
-        expect(find.textContaining('mock credentials'), findsOneWidget);
-      } else {
-        expect(find.textContaining('mock credentials'), findsNothing);
-      }
     });
 
     testWidgets('does not overflow on the narrowest phone', (tester) async {
@@ -285,29 +315,109 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a long server message still fits', (tester) async {
-      final repo = _FakeAuthRepository(
-        onLogin: (_, _) => Future<UserSession>.error(
-          const AuthException(
-            'We could not verify those details against the Kumvwa records. '
-            'Please check the number and try again.',
-          ),
-        ),
-      );
-      await pumpAt(
-        tester,
-        const LoginScreen(),
-        size: const Size(320, 568),
-        repo: repo,
-      );
+    testWidgets('the lender form does not overflow either', (tester) async {
+      await pumpAt(tester, const LoginScreen(), size: const Size(320, 568));
 
-      await tester.enterText(find.byType(TextField).at(0), '971234567');
-      await tester.enterText(find.byType(TextField).at(1), 'kumvwa123');
-      await tester.tap(find.text('Log In'));
+      await tester.tap(find.text("I'm a lender"));
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('could not verify'), findsOneWidget);
+    });
+  });
+
+  group('PasswordResetScreen', () {
+    testWidgets('borrower verifies an SMS code before choosing a password', (
+      tester,
+    ) async {
+      final repo = _FakeAuthRepository();
+      await pumpAt(
+        tester,
+        const PasswordResetScreen(initialIdentifier: '971234567'),
+        repo: repo,
+      );
+
+      expect(find.text('Reset your password'), findsOneWidget);
+      await tester.tap(find.widgetWithText(AppButton, 'Send code'));
+      await tester.pumpAndSettle();
+
+      expect(repo.resetRequests.single.phone, '971234567');
+      expect(find.text('Check your messages'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).first, '123456');
+      await tester.tap(find.widgetWithText(AppButton, 'Continue'));
+      await tester.pumpAndSettle();
+
+      expect(repo.resetVerifications.single.code, '123456');
+      expect(find.text('Choose a new password'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).at(0), 'newpass123');
+      await tester.enterText(find.byType(TextField).at(1), 'newpass123');
+      await tester.tap(find.widgetWithText(AppButton, 'Update password'));
+      await tester.pumpAndSettle();
+
+      expect(repo.resets.single.otpToken, 'otp-token');
+      expect(repo.resets.single.newPassword, 'newpass123');
+      expect(find.text('Your new password is ready'), findsOneWidget);
+    });
+
+    testWidgets('lender sends the emailed code straight to the reset call', (
+      tester,
+    ) async {
+      final repo = _FakeAuthRepository();
+      await pumpAt(
+        tester,
+        const PasswordResetScreen(initialAudience: ResetAudience.lender),
+        repo: repo,
+      );
+
+      expect(find.text('Reset your lender password'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, 'owner@sacco.zm');
+      await tester.tap(find.widgetWithText(AppButton, 'Send code'));
+      await tester.pumpAndSettle();
+
+      expect(repo.resetRequests.single.email, 'owner@sacco.zm');
+      expect(find.text('Check your inbox'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).first, '123456');
+      await tester.tap(find.widgetWithText(AppButton, 'Continue'));
+      await tester.pumpAndSettle();
+
+      // Email recovery proves identity with the code itself — no OTP exchange.
+      expect(repo.resetVerifications, isEmpty);
+      expect(find.text('Choose a new password'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).at(0), 'newpass123');
+      await tester.enterText(find.byType(TextField).at(1), 'newpass123');
+      await tester.tap(find.widgetWithText(AppButton, 'Update password'));
+      await tester.pumpAndSettle();
+
+      expect(repo.resets.single.email, 'owner@sacco.zm');
+      expect(repo.resets.single.code, '123456');
+    });
+
+    testWidgets('refuses a mismatched confirmation without calling the API', (
+      tester,
+    ) async {
+      final repo = _FakeAuthRepository();
+      await pumpAt(
+        tester,
+        const PasswordResetScreen(initialIdentifier: '971234567'),
+        repo: repo,
+      );
+
+      await tester.tap(find.widgetWithText(AppButton, 'Send code'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '123456');
+      await tester.tap(find.widgetWithText(AppButton, 'Continue'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).at(0), 'newpass123');
+      await tester.enterText(find.byType(TextField).at(1), 'different1');
+      await tester.tap(find.widgetWithText(AppButton, 'Update password'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Passwords do not match'), findsOneWidget);
+      expect(repo.resets, isEmpty);
     });
   });
 }

@@ -74,8 +74,10 @@ class UserSession {
     phone: json['phone'] as String,
     role: json['role'] as String,
     refreshToken: json['refreshToken'] as String?,
-    profileComplete: json['profileComplete'] as bool? ?? true,
-    profilePercent: json['profilePercent'] as int? ?? 100,
+    // Restoring a session must not invent completeness either, the stepper
+    // re-checks with the server on the first load anyway.
+    profileComplete: json['profileComplete'] as bool? ?? false,
+    profilePercent: json['profilePercent'] as int? ?? 0,
     profileFileId: json['profileFileId'] as String?,
     // profileImageUrl always starts null — re-populated by /auth/me
   );

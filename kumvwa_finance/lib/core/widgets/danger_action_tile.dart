@@ -14,7 +14,7 @@ import 'package:kumvwa_finance/core/theme/app_text.dart';
 /// competing with the primary action it sits beneath.
 ///
 /// Both the client and the lender use this, so the two profiles can't drift
-/// apart again — the lender copy previously had no confirmation at all.
+/// apart again, the lender copy previously had no confirmation at all.
 class DangerActionTile extends ConsumerWidget {
   const DangerActionTile({
     required this.label,
@@ -72,7 +72,7 @@ class DangerActionTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // No extra Semantics wrapper: InkWell already publishes a button node whose
-// label comes from the text below, and a second node would double-announce.
+    // label comes from the text below, and a second node would double-announce.
     return Material(
       color: Colors.transparent,
       child: InkWell(

@@ -3,14 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
 import 'package:kumvwa_finance/core/theme/app_effects.dart';
 import 'package:kumvwa_finance/core/theme/app_text.dart';
+import 'package:kumvwa_finance/core/widgets/dome_header.dart';
 
-/// Shared domed gradient header for all client screens (History, Alerts,
-/// Profile). Matches the Home dome visual language: brand gradient, two
-/// decorative blobs, elliptical bottom corners.
+/// The domed header for the borrower's screens, History, Alerts, Profile and
+/// Payment receipts.
 ///
-/// Pass [title], optional [subtitle], optional [trailing] widget (e.g. a
-/// "Mark all read" link), and optional [onBack] for screens that need a back
-/// button.
+/// It used to carry its own navy gradient, gold radial glow and 36dp corner
+/// radius, so the client app read as a different product from the splash,
+/// sign-in and registration screens. It is now the same [DomeHeader] they open
+/// with, and it sits inside each screen's scroll view (the status-bar inset is
+/// part of its own padding) so it scrolls away with the page.
 class ClientDomeHeader extends StatelessWidget {
   const ClientDomeHeader({
     super.key,
@@ -19,126 +21,82 @@ class ClientDomeHeader extends StatelessWidget {
     this.trailing,
     this.onBack,
     this.bottom,
+    this.eyebrow = 'KUMVWA FINANCE',
   });
 
   final String title;
   final String? subtitle;
 
-  /// Right-hand widget in the title row (e.g. a text link).
+  /// Small gold label above the title. The brand line by default, so every
+  /// dome carries it; a screen with a better short label may override it.
+  final String eyebrow;
+
+  /// Right-hand widget in the title row (e.g. a "Mark all read" link).
   final Widget? trailing;
 
   /// If provided, a circular back button is shown above the title.
   final VoidCallback? onBack;
 
-  /// Extra widget rendered below the title block (e.g. a segmented control).
+  /// Extra widget rendered below the title block (e.g. a segmented control or
+  /// an avatar picker).
   final Widget? bottom;
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(gradient: AppGradients.dome),
-      child: Stack(
-        children: [
-                // blob 1
-                Positioned(
-                  right: -60,
-                  top: -90,
-                  child: Container(
-                    width: 190,
-                    height: 190,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white.withValues(alpha: 0.09),
-                    ),
-                  ),
-                ),
-                // blob 2
-                Positioned(
-                  left: -44,
-                  bottom: -30,
-                  child: Container(
-                    width: 130,
-                    height: 130,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white.withValues(alpha: 0.07),
-                    ),
-                  ),
-                ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              18,
-              14,
-              18,
-              bottom != null ? 48 : 22,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                      if (onBack != null) ...[
-                        _BackButton(onTap: onBack!),
-                        const SizedBox(height: 8),
-                      ],
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(title, style: AppText.domeTitle),
-                                if (subtitle != null) ...[
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    subtitle!,
-                                    style: AppText.sheetSub.copyWith(
-                                      color: AppColors.onGradientSub,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          if (trailing != null) ...[
-                            const SizedBox(width: 8),
-                            trailing!,
-                          ],
-                        ],
-                      ),
-                      if (bottom != null) ...[
-                        const SizedBox(height: 12),
-                        bottom!,
-                      ],
-              ],
-            ),
-          ),
-        ],
+    return DomeHeader(
+      small: true,
+      padding: EdgeInsets.fromLTRB(
+        AppInsets.page,
+        MediaQuery.paddingOf(context).top + 14,
+        AppInsets.page,
+        bottom != null ? 20 : 22,
       ),
-    );
-  }
-}
-
-class _BackButton extends StatelessWidget {
-  const _BackButton({required this.onTap});
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 34,
-        height: 34,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Colors.white.withValues(alpha: 0.16),
-        ),
-        child: const Icon(
-          Icons.chevron_left_rounded,
-          size: 22,
-          color: Colors.white,
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (onBack != null) ...[
+            DomeBackButton(onTap: onBack!, tooltip: 'Back'),
+            const SizedBox(height: 10),
+          ],
+          if (eyebrow.trim().isNotEmpty) ...[
+            Text(
+              eyebrow.toUpperCase(),
+              style: AppText.eyebrow.copyWith(color: AppColors.goldAccent),
+            ),
+            const SizedBox(height: 5),
+          ],
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.domeTitle,
+                    ),
+                    if (subtitle != null && subtitle!.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.sheetSub.copyWith(
+                          color: AppColors.onGradientSub,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+            ],
+          ),
+          if (bottom != null) ...[const SizedBox(height: 14), bottom!],
+        ],
       ),
     );
   }

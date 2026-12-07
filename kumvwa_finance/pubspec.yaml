@@ -13,12 +13,13 @@ dependencies:
   firebase_messaging: ^16.7.0
   flutter:
     sdk: flutter
+  flutter_image_compress: ^2.5.1
   flutter_riverpod: ^2.6.1
   flutter_secure_storage: ^11.2.0
   flutter_svg: ^2.3.0
   freezed_annotation: ^3.1.0
   go_router: ^17.5.0
-  google_fonts: ^8.2.1
+  image_picker: ^1.2.4
   intl: ^0.20.3
   intl_phone_field: ^3.2.0
   json_annotation: ^4.12.0
@@ -40,30 +41,53 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Poppins ships with the app (OFL, see assets/fonts/OFL.txt). The family is
+  # loaded from the bundle, so the first frame is already branded and no launch
+  # depends on reaching fonts.gstatic.com.
+  fonts:
+    - family: Poppins
+      fonts:
+        - asset: assets/fonts/Poppins-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Poppins-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Poppins-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Poppins-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Poppins-ExtraBold.ttf
+          weight: 800
   assets:
     - assets/images/
     - assets/brand/
     - assets/illustrations/
+    - assets/fonts/
 
 flutter_launcher_icons:
-  image_path: "assets/brand/icon_1024.png"
+  image_path: "assets/images/kumvwa_icon.png"
   android: true
   ios: true
   remove_alpha_ios: true
+  # Brand navy, sampled from the mark's tile. Keep in step with
+  # tool/gen_splash_images.py (BRAND_NAVY).
   adaptive_icon_background: "#0D2C6E"
-  adaptive_icon_foreground: "assets/brand/icon_foreground_1024.png"
+  adaptive_icon_foreground: "assets/images/kumvwa_icon_foreground.png"
 
-# Both splash images are generated from the brand lockup artwork by
+# All four images are generated from the navy/gold brand mark by
 # tool/gen_splash_images.py, then baked into the platform projects with:
 #   dart run flutter_native_splash:create
+#   dart run flutter_launcher_icons
 flutter_native_splash:
-  color: "#F8F9FB"
-  # The Kumvwa Finance lockup, drawn centred on the splash colour.
-  # iOS / Android < 12 / web.
-  image: "assets/brand/splash_logo.png"
-  # Android 12+ masks the splash icon to a circle and crops everything
-  # outside it — so this variant is a 1152px canvas with the lockup sized to
-  # sit inside the 768px circle that mask leaves.
+  # White launch field, matching KumvwaSplashStyle.background: the gold mark is
+  # drawn straight on white, so the native window and the Flutter splash read as
+  # one continuous surface (no colour jump on the first frame).
+  # Navy field, matching KumvwaSplashStyle.background, so the native window and
+  # the Flutter splash are one continuous surface.
+  color: "#0A1C3A"
+  # The transparent lockup, centred. Same artwork the Flutter splash draws.
+  image: "assets/images/kumvwa_logo.png"
+  # Android 12+ masks the splash icon to a circle; the lockup is padded enough
+  # to survive the crop.
   android_12:
-    color: "#F8F9FB"
-    image: "assets/brand/splash_mark.png"
+    color: "#0A1C3A"
+    image: "assets/images/kumvwa_logo.png"

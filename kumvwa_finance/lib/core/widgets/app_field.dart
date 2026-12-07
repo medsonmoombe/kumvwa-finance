@@ -12,7 +12,7 @@ import 'package:kumvwa_finance/core/widgets/icon_tile.dart';
 /// hairline, and a leading glyph.
 ///
 /// Deliberately tolerant of being handed the error state from a [FormField] or
-/// handed it directly — when both are given, the direct [error] wins, because
+/// handed it directly, when both are given, the direct [error] wins, because
 /// that is the one the caller can recompute (server validation, cross-field
 /// rules) after a submit.
 class AppField extends StatefulWidget {
@@ -28,6 +28,7 @@ class AppField extends StatefulWidget {
     this.enabled = true,
     this.readOnly = false,
     this.onTap,
+    this.onChanged,
     this.onSubmitted,
     this.keyboardType,
     this.textInputAction,
@@ -41,6 +42,7 @@ class AppField extends StatefulWidget {
     this.inputFormatters,
     this.focusNode,
     this.suffix,
+    this.autofocus = false,
   });
 
   final String? label;
@@ -53,11 +55,16 @@ class AppField extends StatefulWidget {
   final bool obscure;
   final bool enabled;
 
-  /// Renders as a filled-in value with no caret, and routes taps to [onTap] —
+  /// Renders as a filled-in value with no caret, and routes taps to [onTap],
   /// this is how date, picker and dropdown fields are built.
   final bool readOnly;
 
   final VoidCallback? onTap;
+
+  /// Fires on every keystroke, for screens whose button enablement depends on
+  /// what has been typed so far.
+  final ValueChanged<String>? onChanged;
+
   final ValueChanged<String>? onSubmitted;
   final TextInputType? keyboardType;
   final TextInputAction? textInputAction;
@@ -71,7 +78,11 @@ class AppField extends StatefulWidget {
   final List<TextInputFormatter>? inputFormatters;
   final FocusNode? focusNode;
 
-  /// Extra affordance on the right — the password eye, a currency code, a
+  /// Claims the keyboard on first build, used by single-field screens where
+  /// the field is unambiguously what the user came to fill in.
+  final bool autofocus;
+
+  /// Extra affordance on the right, the password eye, a currency code, a
   /// unit. Replaces the generated one, so pass only one of the two.
   final Widget? suffix;
 
@@ -83,6 +94,10 @@ class _AppFieldState extends State<AppField> {
   late bool _obscured = widget.obscure;
   late final FocusNode _focus = widget.focusNode ?? FocusNode();
   bool _ownsFocus = false;
+
+  /// The FormField currently rendering this field, if any. Used to clear a
+  /// submitted error as soon as the user starts correcting the value.
+  FormFieldState<String>? _formState;
 
   @override
   void initState() {
@@ -116,8 +131,8 @@ class _AppFieldState extends State<AppField> {
       validator: (value) {
         // A controller is the source of truth whenever the caller supplied one.
         // FormField's own value is snapshotted from `initialValue` and never
-        // follows the controller, so a validator handed straight to us — as in
-        // `validator: Validators.password` — would go on checking whatever the
+        // follows the controller, so a validator handed straight to us, as in
+        // `validator: Validators.password`, would go on checking whatever the
         // field held on its first build, usually empty, and reject a password
         // the user can plainly see in the box.
         final v = widget.controller != null ? widget.controller!.text : value;
@@ -127,9 +142,12 @@ class _AppFieldState extends State<AppField> {
       // builder runs after this build method has already returned, so anything
       // read outside it would be a frame stale — which is exactly how a
       // validated error ends up tinted but never explained.
-      builder: (state) => _fieldColumn(
-        _directError ?? (state.hasError ? state.errorText : null),
-      ),
+      builder: (state) {
+        _formState = state;
+        return _fieldColumn(
+          _directError ?? (state.hasError ? state.errorText : null),
+        );
+      },
     );
   }
 
@@ -164,14 +182,19 @@ class _AppFieldState extends State<AppField> {
   Widget _buildField() {
     final focused = _focus.hasFocus;
     final controller = widget.controller;
-    final value = controller?.text ?? '';
-
     return TextField(
       controller: controller,
       focusNode: _focus,
       enabled: widget.enabled,
       readOnly: widget.readOnly,
       onTap: widget.onTap,
+      onChanged: (value) {
+        // A stale error under a field the user is already fixing reads as a
+        // live verdict. Clearing it on the first keystroke keeps the frame
+        // honest; the validator runs again on submit.
+        if (_formState?.hasError ?? false) _formState!.reset();
+        widget.onChanged?.call(value);
+      },
       onSubmitted: widget.onSubmitted,
       keyboardType: widget.keyboardType,
       textInputAction: widget.textInputAction,
@@ -180,12 +203,13 @@ class _AppFieldState extends State<AppField> {
       maxLines: widget.readOnly ? 1 : (widget.obscure ? 1 : widget.maxLines),
       minLines: widget.minLines,
       inputFormatters: widget.inputFormatters,
+      autofocus: widget.autofocus,
       obscureText: _obscured,
       cursorColor: AppColors.blue500,
       cursorWidth: 1.5,
       style: TextStyle(
         fontSize: 13,
-        fontWeight: value.isEmpty ? FontWeight.w400 : FontWeight.w600,
+        fontWeight: FontWeight.w400,
         color: widget.enabled ? AppColors.ink : AppColors.muted,
       ),
       decoration: InputDecoration(
@@ -223,24 +247,31 @@ class _AppFieldState extends State<AppField> {
     );
   }
 
+  /// The reveal toggle lives in the frame's row, not in the decoration's
+  /// suffix slot: an `InputDecoration` clamps its suffix to the input's own
+  /// height, which squeezed a 48dp target down to 47 and clipped the glyph.
+  Widget _revealToggle() {
+    return IconButton(
+      onPressed: () => setState(() => _obscured = !_obscured),
+      padding: EdgeInsets.zero,
+      // Adaptive density shaves a pixel or two off the target on desktop and
+      // some Android builds. A tap target is a floor, not a suggestion.
+      visualDensity: VisualDensity.standard,
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+      tooltip: _obscured ? 'Show password' : 'Hide password',
+      icon: Icon(
+        _obscured ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+        size: 20,
+        color: AppColors.muted,
+      ),
+    );
+  }
+
   Widget? _suffix(bool focused) {
     if (widget.suffix != null) {
       return Padding(
         padding: const EdgeInsets.only(left: 8),
         child: widget.suffix,
-      );
-    }
-    if (widget.obscure) {
-      return IconButton(
-        onPressed: () => setState(() => _obscured = !_obscured),
-        visualDensity: VisualDensity.compact,
-        padding: EdgeInsets.zero,
-        constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-        icon: Icon(
-          _obscured ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-          size: 15,
-          color: AppColors.muted,
-        ),
       );
     }
     if (widget.readOnly) {
@@ -258,9 +289,14 @@ class _AppFieldState extends State<AppField> {
 
   Widget _frame({required Widget child, String? error}) {
     final bad = error != null;
+    // A 48dp target does not fit the shared 47dp field, so password fields
+    // claim extra height. It is 51, not 48: the 1.5dp border insets the child
+    // on both sides, so only 48 of the box's 51 is actually tappable. The
+    // difference is invisible next to a sibling field.
+    final height = widget.obscure ? 51.0 : (bad ? 49.0 : AppSizes.field);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 160),
-      height: bad ? 49 : AppSizes.field,
+      height: height,
       padding: const EdgeInsets.symmetric(horizontal: 13),
       alignment: Alignment.center,
       decoration: BoxDecoration(
@@ -274,6 +310,7 @@ class _AppFieldState extends State<AppField> {
       child: Row(
         children: [
           Expanded(child: child),
+          if (widget.obscure && !widget.readOnly) _revealToggle(),
           if (bad)
             const Icon(
               Icons.error_outline_rounded,

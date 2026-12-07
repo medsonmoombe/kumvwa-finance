@@ -2,12 +2,19 @@
     <!-- Required in RELEASE builds; the debug manifest adds it automatically.
          Without this, release builds have no network access. -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- usesCleartextTraffic is TEMPORARY for the demo APK against an http
-         host (10.0.2.2 / LAN IP). Remove once https://api.kumvwa... exists. -->
+    <!-- Security posture:
+         * no cleartext traffic — network_security_config allows TLS only, and
+           the debug variant adds a loopback exception for local development.
+         * no backup / device transfer of app data (balances, phone numbers,
+           the session blob) — see res/xml/data_extraction_rules.xml. -->
     <application
         android:label="Kumvwa Finance"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:networkSecurityConfig="@xml/network_security_config">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -29,14 +36,15 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- Invite deep links: kumvwa:///invite/TOKEN. Custom scheme for
-                 now; becomes a verified https app link (+ assetlinks.json)
+            <!-- Invite deep links: kumvwa://invite/TOKEN. The host is pinned
+                 to `invite` so a link cannot open an arbitrary screen inside
+                 the app; becomes a verified https app link (+ assetlinks.json)
                  once the backend can host one. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="kumvwa"/>
+                <data android:scheme="kumvwa" android:host="invite"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

@@ -23,15 +23,11 @@ describe('missingRegistrationFields', () => {
   });
 
   it('names each field the borrower has not provided', () => {
-    expect(
-      missingRegistrationFields({ ...completeProfile, kinName: null }),
-    ).toEqual(['kinName']);
+    expect(missingRegistrationFields({ ...completeProfile, kinName: null })).toEqual(['kinName']);
   });
 
   it('treats a whitespace-only value as missing', () => {
-    expect(
-      missingRegistrationFields({ ...completeProfile, email: '   ' }),
-    ).toEqual(['email']);
+    expect(missingRegistrationFields({ ...completeProfile, email: '   ' })).toEqual(['email']);
   });
 
   it('requires a sector from a formally employed borrower', () => {
@@ -55,11 +51,9 @@ describe('missingRegistrationFields', () => {
   });
 
   it('returns fields in the order the stepper asks for them', () => {
-    const blank: Record<(typeof REGISTRATION_FIELDS)[number], string | null> =
-      Object.fromEntries(REGISTRATION_FIELDS.map((f) => [f, null])) as Record<
-        (typeof REGISTRATION_FIELDS)[number],
-        string | null
-      >;
+    const blank: Record<(typeof REGISTRATION_FIELDS)[number], string | null> = Object.fromEntries(
+      REGISTRATION_FIELDS.map((f) => [f, null]),
+    ) as Record<(typeof REGISTRATION_FIELDS)[number], string | null>;
     // A blank employment status means the sector is not yet applicable, so it
     // must not be reported alongside it.
     expect(missingRegistrationFields(blank)).toEqual([

@@ -30,7 +30,7 @@ class LoanRequestCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // The counterparty on a borrower's request IS a lender — brand their
+    // The counterparty on a borrower's request IS a lender, brand their
     // identity rather than showing a generic Kumvwa-blue sticker.
     final theme = lenderTheme(ref, request.lenderId);
     final declined =
@@ -104,7 +104,7 @@ class LoanRequestCard extends ConsumerWidget {
               children: [
                 // Not a clock: on loan cards a clock means "due", and this
                 // is the day the application went out, not a deadline. A
-                // plain document mark keeps it neutral — no implied urgency.
+                // plain document mark keeps it neutral, no implied urgency.
                 const Icon(
                   Icons.description_outlined,
                   size: 15,

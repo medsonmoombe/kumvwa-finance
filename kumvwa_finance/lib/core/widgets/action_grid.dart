@@ -7,7 +7,7 @@ import 'package:kumvwa_finance/core/theme/app_text.dart';
 /// One destination in an [ActionGrid].
 ///
 /// [tone] decides the circle's fill: blue for the standard action, green for the
-/// one the screen most wants pressed. Use green once per grid — two green
+/// one the screen most wants pressed. Use green once per grid, two green
 /// circles means neither is the primary.
 class AppAction {
   const AppAction({
@@ -101,14 +101,10 @@ class _ActionCellState extends State<_ActionCell> {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: green
-                      ? AppGradients.green
-                      : const LinearGradient(
-                          colors: [AppColors.blue500, AppColors.blue500],
-                        ),
-                  boxShadow: green
-                      ? AppShadows.shActionGreen
-                      : AppShadows.shAction,
+                  // Every tile is an action the borrower takes; none of them
+                  // is a success state, so none of them is green.
+                  gradient: AppGradients.cta,
+                  boxShadow: AppShadows.shButton,
                 ),
                 child: Icon(widget.action.icon, size: 20, color: Colors.white),
               ),

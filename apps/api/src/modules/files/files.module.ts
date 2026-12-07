@@ -8,6 +8,7 @@ import {
   LocalStorageController,
   PlatformProfileFilesController,
 } from './files.controller';
+import { FileScanService } from './file-scan.service';
 import { FilesService } from './files.service';
 import { StorageService } from './storage.service';
 
@@ -20,7 +21,7 @@ import { StorageService } from './storage.service';
     PlatformProfileFilesController,
     LocalStorageController,
   ],
-  providers: [FilesService, StorageService],
-  exports: [FilesService, StorageService],
+  providers: [FilesService, StorageService, FileScanService],
+  exports: [FilesService, StorageService, FileScanService],
 })
 export class FilesModule {}

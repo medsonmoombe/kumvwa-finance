@@ -1,10 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AuditModule } from '../audit/audit.module';
-import {
-  ClientCreditController,
-  TenantPolicyController,
-} from './policy.controller';
+import { ClientCreditController, TenantPolicyController } from './policy.controller';
 import { PolicyService } from './policy.service';
 
 @Module({

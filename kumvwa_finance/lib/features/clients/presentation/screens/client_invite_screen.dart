@@ -1,16 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:kumvwa_finance/core/widgets/image_decode.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
+import 'package:kumvwa_finance/core/theme/app_effects.dart';
 import 'package:kumvwa_finance/core/theme/app_text.dart';
 import 'package:kumvwa_finance/core/utils/color_x.dart';
 import 'package:kumvwa_finance/core/utils/format.dart';
 import 'package:kumvwa_finance/core/utils/validators.dart';
+import 'package:kumvwa_finance/core/widgets/app_button.dart';
+import 'package:kumvwa_finance/core/widgets/app_card.dart';
 import 'package:kumvwa_finance/core/widgets/app_checkbox.dart';
-import 'package:kumvwa_finance/core/widgets/app_loader.dart';
-import 'package:kumvwa_finance/core/widgets/app_text_field.dart';
+import 'package:kumvwa_finance/core/widgets/app_field.dart';
+import 'package:kumvwa_finance/core/widgets/app_state.dart';
+import 'package:kumvwa_finance/core/widgets/dome_header.dart';
+import 'package:kumvwa_finance/core/widgets/icon_tile.dart';
 import 'package:kumvwa_finance/core/widgets/skeleton.dart';
 import 'package:kumvwa_finance/features/clients/data/invite_repository.dart';
 import 'package:kumvwa_finance/features/clients/domain/client_invite.dart';
@@ -29,33 +34,32 @@ class ClientInviteScreen extends ConsumerWidget {
     final inviteAsync = ref.watch(inviteByCodeProvider(code));
 
     return Scaffold(
-      body: SafeArea(
-        child: inviteAsync.when(
-          loading: () => const Padding(
-            padding: EdgeInsets.all(16),
-            child: Column(
-              children: [
-                SizedBox(height: 24),
-                Skeleton(width: double.infinity, height: 64, radius: 14),
-                SizedBox(height: 20),
-                SkeletonCard(),
-                SizedBox(height: 9),
-                SkeletonCard(),
-                SizedBox(height: 9),
-                SkeletonCard(showBadge: true),
-              ],
-            ),
+      backgroundColor: AppColors.bg,
+      body: inviteAsync.when(
+        loading: () => const Padding(
+          padding: EdgeInsets.all(16),
+          child: Column(
+            children: [
+              SizedBox(height: 24),
+              Skeleton(width: double.infinity, height: 64, radius: 14),
+              SizedBox(height: 20),
+              SkeletonCard(),
+              SizedBox(height: 9),
+              SkeletonCard(),
+              SizedBox(height: 9),
+              SkeletonCard(showBadge: true),
+            ],
           ),
-          error: (e, _) => _ErrorView(
-            message: e is InviteException
-                ? e.message
-                : 'This invite code is invalid or has expired. '
-                      'Please ask your lender to send a new one.',
-          ),
-          data: (invite) => invite.completed
-              ? const _AlreadyCompletedView()
-              : _AccountForm(invite: invite),
         ),
+        error: (e, _) => _ErrorView(
+          message: e is InviteException
+              ? e.message
+              : 'This invite code is invalid or has expired. '
+                    'Please ask your lender to send a new one.',
+        ),
+        data: (invite) => invite.completed
+            ? const _AlreadyCompletedView()
+            : _AccountForm(invite: invite),
       ),
     );
   }
@@ -70,32 +74,23 @@ class _ErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 68,
-              height: 68,
-              decoration: const BoxDecoration(
-                color: AppColors.red50,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.link_off, size: 32, color: AppColors.red),
-            ),
-            const SizedBox(height: 18),
-            Text('Invite not found', style: AppText.pageTitle),
-            const SizedBox(height: 8),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: AppText.subText.copyWith(height: 1.5),
-            ),
-          ],
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
+      children: [
+        const LenderDomeHeader(
+          title: 'Invite not found',
+          subtitle: 'This link is no longer usable',
         ),
-      ),
+        AppStateView(
+          icon: Icons.link_off_rounded,
+          tone: TileTone.red,
+          title: 'We could not open this invite',
+          message: message,
+          actionLabel: 'Go to sign in',
+          onAction: () => context.go('/login'),
+        ),
+      ],
     );
   }
 }
@@ -107,42 +102,23 @@ class _AlreadyCompletedView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 68,
-              height: 68,
-              decoration: const BoxDecoration(
-                color: AppColors.green50,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.task_alt,
-                size: 32,
-                color: AppColors.green700,
-              ),
-            ),
-            const SizedBox(height: 18),
-            Text('Code already used', style: AppText.pageTitle),
-            const SizedBox(height: 8),
-            Text(
-              'This invite code has already been claimed. '
-              'If it was you, just log in with your phone number.',
-              textAlign: TextAlign.center,
-              style: AppText.subText.copyWith(height: 1.5),
-            ),
-            const SizedBox(height: 20),
-            ElevatedButton(
-              onPressed: () => context.go('/login'),
-              child: const Text('Go to Login'),
-            ),
-          ],
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
+      children: [
+        const LenderDomeHeader(
+          title: 'Code already used',
+          subtitle: 'Your account is waiting for you',
         ),
-      ),
+        AppStateView(
+          icon: Icons.task_alt_rounded,
+          tone: TileTone.green,
+          title: 'This invite has been claimed',
+          message: 'If it was you, sign in with your phone number to continue.',
+          actionLabel: 'Go to sign in',
+          onAction: () => context.go('/login'),
+        ),
+      ],
     );
   }
 }
@@ -151,6 +127,38 @@ class _AlreadyCompletedView extends StatelessWidget {
 // KYC (NRC / DOB / address) is intentionally NOT collected here — it is
 // completed post-login in the profile wizard, which gates loan features
 // until the profile reaches 100%.
+
+/// The dome header these screens share. Wraps [DomeHeader] so the invite flow
+/// reads as part of the same brand as sign-in and registration.
+class LenderDomeHeader extends StatelessWidget {
+  const LenderDomeHeader({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.onBack,
+  });
+
+  final String title;
+  final String? subtitle;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return DomeHeader(
+      small: true,
+      // The dome is the first item of the page's scroll view, so it carries the
+      // status-bar inset itself.
+      padding: EdgeInsets.fromLTRB(
+        AppInsets.page,
+        MediaQuery.paddingOf(context).top + 16,
+        AppInsets.page,
+        22,
+      ),
+      child: DomeTitle(title: title, subtitle: subtitle, onBack: onBack),
+    );
+  }
+}
+
 class _AccountForm extends ConsumerStatefulWidget {
   const _AccountForm({required this.invite});
 
@@ -164,7 +172,6 @@ class _AccountFormState extends ConsumerState<_AccountForm> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameCtrl;
   final _passwordCtrl = TextEditingController();
-  var _obscure = true;
   var _consent = false;
   var _agreeError = false;
   var _submitting = false;
@@ -220,56 +227,49 @@ class _AccountFormState extends ConsumerState<_AccountForm> {
   @override
   Widget build(BuildContext context) {
     if (_done) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 68,
-                height: 68,
-                decoration: const BoxDecoration(
-                  color: AppColors.green50,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.check_circle_outline,
-                  size: 32,
-                  color: AppColors.green700,
-                ),
-              ),
-              const SizedBox(height: 18),
-              Text('Account created', style: AppText.pageTitle),
-              const SizedBox(height: 8),
-              Text(
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.zero,
+        children: [
+          const LenderDomeHeader(
+            title: 'You are in',
+            subtitle: 'Finish your profile to request a loan',
+          ),
+          const AppStateView(
+            icon: Icons.check_circle_outline_rounded,
+            tone: TileTone.green,
+            title: 'Account created',
+            message:
                 'Your account is ready. Log in with your phone number to '
                 'complete your profile and request your first loan.',
-                textAlign: TextAlign.center,
-                style: AppText.subText.copyWith(height: 1.5),
-              ),
-              const SizedBox(height: 20),
-              ElevatedButton(
-                onPressed: () => context.go('/login'),
-                child: const Text('Go to Login'),
-              ),
-            ],
           ),
-        ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppInsets.form),
+            child: AppButton(
+              label: 'Go to sign in',
+              onPressed: () => context.go('/login'),
+            ),
+          ),
+        ],
       );
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new, size: 18),
-          onPressed: () =>
-              context.canPop() ? context.pop() : context.go('/login'),
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
+      children: [
+        LenderDomeHeader(
+          title: 'Create your account',
+          subtitle: 'Welcome, ${invite.clientName}',
+          onBack: () => context.canPop() ? context.pop() : context.go('/login'),
         ),
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppInsets.form,
+            20,
+            AppInsets.form,
+            32,
+          ),
           child: Form(
             key: _formKey,
             child: Column(
@@ -278,85 +278,76 @@ class _AccountFormState extends ConsumerState<_AccountForm> {
                 // The lender's mark, colour and tagline arrive with the
                 // public invite lookup — so the borrower sees who invited
                 // them before typing anything.
-                Row(
-                  children: [
-                    _LenderMark(invite: invite),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            invite.businessName,
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                          if (invite.tagline != null &&
-                              invite.tagline!.trim().isNotEmpty)
+                AppCard(
+                  child: Row(
+                    children: [
+                      _LenderMark(invite: invite),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
-                              invite.tagline!,
-                              style: AppText.subText.copyWith(fontSize: 11.5),
+                              invite.businessName,
+                              style: AppText.rowTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                        ],
+                            if (invite.tagline != null &&
+                                invite.tagline!.trim().isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                invite.tagline!,
+                                style: AppText.rowSub,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Create your account',
-                  style: GoogleFonts.poppins(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink,
+                    ],
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 16),
                 Text(
-                  'Welcome, ${invite.clientName}. ${invite.businessName} is '
-                  'your lender and invited you to the Kumvwa Finance app.',
-                  style: AppText.subText.copyWith(height: 1.55),
+                  '${invite.businessName} is your lender and invited you to '
+                  'the Kumvwa Finance app.',
+                  style: AppText.paragraph,
                 ),
-                const SizedBox(height: 24),
-                AppTextField(
+                const SizedBox(height: 20),
+                AppField(
                   label: 'Full name',
+                  icon: Icons.person_outline_rounded,
                   controller: _nameCtrl,
+                  textCapitalization: TextCapitalization.words,
                   textInputAction: TextInputAction.next,
                   enabled: !_submitting,
                   validator: (v) => Validators.required(v, field: 'Full name'),
                 ),
-                const SizedBox(height: 11),
-                AppTextField(
+                const SizedBox(height: 12),
+                AppField(
                   label: 'Password',
+                  icon: Icons.lock_outline_rounded,
                   controller: _passwordCtrl,
-                  obscureText: _obscure,
+                  hint: 'Min 8 characters',
+                  obscure: true,
                   textInputAction: TextInputAction.done,
                   enabled: !_submitting,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscure ? Icons.visibility_off : Icons.visibility,
-                      size: 20,
-                    ),
-                    onPressed: () => setState(() => _obscure = !_obscure),
-                  ),
                   validator: Validators.password,
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 14),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Padding(
-                      padding: const EdgeInsets.only(top: 4),
+                      padding: const EdgeInsets.only(top: 2),
                       child: AppCheckbox(
                         checked: _consent,
                         onChanged: (v) => setState(() {
                           _consent = v;
                           _agreeError = false;
                         }),
-                        activeColor: AppColors.green700,
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -370,45 +361,41 @@ class _AccountFormState extends ConsumerState<_AccountForm> {
                           'I agree that ${invite.businessName} and Kumvwa '
                           '(the platform it uses) may keep my KYC details '
                           'for lending decisions.',
-                          style: AppText.subText.copyWith(fontSize: 12.5),
+                          style: AppText.fine,
                         ),
                       ),
                     ),
                   ],
                 ),
                 if (_agreeError) ...[
-                  const SizedBox(height: 4),
-                  Text(
+                  const SizedBox(height: 5),
+                  const Text(
                     'Please accept to continue.',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: Theme.of(context).colorScheme.error,
-                    ),
+                    style: AppText.fieldError,
                   ),
                 ],
                 if (_error != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    _error!,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
+                  const SizedBox(height: 12),
+                  NoticeBanner(tone: TileTone.red, message: _error!),
                 ],
                 const SizedBox(height: 22),
-                ElevatedButton(
-                  onPressed: _submitting ? null : _submit,
-                  child: _submitting
-                      ? const ButtonSpinner()
-                      : const Text('Create Account'),
+                AppButton(
+                  label: 'Create account',
+                  onPressed: _submit,
+                  busy: _submitting,
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Your NRC, date of birth and address are completed after '
+                  'you sign in.',
+                  textAlign: TextAlign.center,
+                  style: AppText.fine,
                 ),
               ],
             ),
           ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -442,6 +429,7 @@ class _LenderMark extends StatelessWidget {
                 logo,
                 width: _size,
                 height: _size,
+                cacheWidth: decodeWidthFor(context, _size),
                 fit: BoxFit.cover,
                 // A dead/expired presigned URL must degrade, never break the
                 // first screen a borrower ever sees.

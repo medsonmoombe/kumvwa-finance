@@ -33,7 +33,7 @@ abstract class InviteRepository {
   });
 }
 
-/// In-memory mock — invites die on app restart (expected in dev).
+/// In-memory mock, invites die on app restart (expected in dev).
 class MockInviteRepository implements InviteRepository {
   final _invites = <String, ClientInvite>{};
   var _counter = 0;
@@ -89,9 +89,9 @@ class MockInviteRepository implements InviteRepository {
 // ---------- API-backed implementation ----------
 
 /// Real invites against the short-code endpoints:
-///  * `POST /invites` (lender) — creation.
-///  * `GET /invites/:code` (public) — pre-claim lookup.
-///  * `POST /invites/:code/complete` (public) — account creation.
+/// * `POST /invites` (lender), creation.
+/// * `GET /invites/:code` (public), pre-claim lookup.
+/// * `POST /invites/:code/complete` (public), account creation.
 class ApiInviteRepository implements InviteRepository {
   ApiInviteRepository(this._client);
 
@@ -141,7 +141,7 @@ class ApiInviteRepository implements InviteRepository {
         phone: data['phone'] as String? ?? '',
         phoneMasked: data['phoneMasked'] as String?,
         link: data['link'] as String?,
-        // Pre-login white-label — the API already resolves the logo through
+        // Pre-login white-label, the API already resolves the logo through
         // the storage service; the screen would otherwise ignore it.
         primaryColor: data['primaryColor'] as String? ?? '#1A4FBF',
         logoUrl: data['logoUrl'] as String?,
@@ -176,14 +176,14 @@ class ApiInviteRepository implements InviteRepository {
   static String _friendly(ApiException e) => switch (e.statusCode) {
     404 => 'This invite code is invalid or has expired.',
     409 => e.message,
-    // A 402 here is the *lender's* plan, not the borrower's — the slot is
-    // paid for by whoever invited them, and the server's message says "buy an
-    // extra client slot", which is meaningless (and un-actionable) on a
+    // A 402 here is the *lender's* plan, not the borrower's, the pass is paid
+    // for by whoever invited them, and the server's message says "pay to invite
+    // unlimited clients", which is meaningless (and un-actionable) on a
     // borrower's phone. Never show it verbatim: it would tell someone to go
     // buy something they cannot buy, and imply the fault is theirs.
     402 when e.isClientLimit =>
-      'This lender has used all the client places on their plan. '
-      'Ask them to add a place, then use this code again.',
+      'This lender has used all their free clients and is not taking new ones '
+          'right now. Ask them to unlock more clients, then use this code again.',
     _ => e.message,
   };
 }

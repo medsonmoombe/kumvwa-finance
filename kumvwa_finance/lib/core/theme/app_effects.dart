@@ -101,7 +101,7 @@ class AppShadows {
     BoxShadow(color: Color(0x1A0F1115), blurRadius: 8, offset: Offset(0, 2)),
   ];
 
-  /// The bottom nav bar's upward cast — mockup `0 -10px 30px rgba(16,19,26,.08)`.
+  /// The bottom nav bar's upward cast, mockup `0 -10px 30px rgba(16,19,26,.08)`.
   static const List<BoxShadow> shNav = [
     BoxShadow(color: Color(0x1410131A), blurRadius: 30, offset: Offset(0, -10)),
   ];
@@ -122,8 +122,8 @@ class AppRadii {
   static const double sheet = 26; // bottom sheet
   static const double pill = 999;
 
-  /// The domed header. The mockup specifies an ELLIPTICAL bottom — a wide
-  /// horizontal radius against a fixed vertical one — which is what makes the
+  /// The domed header. The mockup specifies an ELLIPTICAL bottom, a wide
+  /// horizontal radius against a fixed vertical one, which is what makes the
   /// header read as a dome rather than a rounded card. [width] is the header's
   /// own width, because the 46% is a percentage of it.
   static BorderRadius dome(double width, {bool small = false}) {
@@ -138,6 +138,14 @@ class AppRadii {
 
 /// Brand gradients.
 ///
+/// COLOUR RULES — the whole app follows these, and nothing may invent a fifth:
+///   * GOLD fill        primary action sitting ON a navy dome (≈9.5:1).
+///   * NAVY fill        primary action on a white body (≈15:1).
+///   * GREEN            success only: money received, loan cleared, progress
+///                      completed. Never a pay/repay/withdraw button.
+///   * RED              errors and destructive actions only.
+/// Gold is never used as a fill on white (≈1.8:1); use the goldOutline tone.
+///
 /// The mockup uses two: a 165deg blue (almost vertical, so the dome reads as
 /// lit from above) for headers and primary buttons, and a 135deg green for
 /// money actions. CSS measures the angle clockwise from "to top"; the Flutter
@@ -145,12 +153,31 @@ class AppRadii {
 class AppGradients {
   AppGradients._();
 
+  /// The surface the app is built on — the splash field, now the banner on
+  /// every screen. One token, so a header can never drift off-brand again.
+  static const LinearGradient navy = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [AppColors.navy900, AppColors.navy950],
+  );
+
   /// Mockup `--grad: linear-gradient(165deg,#3B72EC,#1A4FBF 55%,#123A93)`.
+  ///
+  /// Retained for the blue ACTION gradient on light surfaces; banners no longer
+  /// use it.
   static const LinearGradient dome = LinearGradient(
     begin: Alignment(-0.129, -0.483),
     end: Alignment(0.129, 0.483),
     colors: [AppColors.blue300, AppColors.blue600, AppColors.blue800],
     stops: [0, 0.55, 1],
+  );
+
+  /// CTA fill — navy, matching the banner the app is built on. A blue button
+  /// beside a navy header read as two different brands; this keeps one.
+  static const LinearGradient cta = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [AppColors.navy900, AppColors.navy950],
   );
 
   /// The same line at a shallower angle, for compact surfaces that have no
@@ -169,7 +196,7 @@ class AppGradients {
     colors: [AppColors.green300, AppColors.green700],
   );
 
-  /// A lender's own pair, in the same geometry as [dome] — white-label surfaces
+  /// A lender's own pair, in the same geometry as [dome], white-label surfaces
   /// must be swappable without the screen knowing.
   static LinearGradient from(List<Color> colors, {bool vertical = true}) {
     final c = colors.length >= 2

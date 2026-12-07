@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#0D2C6E</color>
+    <!-- Must match KumvwaSplashStyle.background so the native launch window and
+         the Flutter particle splash read as one continuous surface (no visible
+         colour jump on the first frame). -->
+    <color name="splash_background">#FFFFFF</color>
 </resources>

@@ -7,20 +7,22 @@ export interface LenderCapacity {
   plan: {
     key: string;
     name: string;
-    includedClients: number;
-    pricePerExtraClientMinor: string;
-    pricePerExtraClient: string;
+    trialClients: number;
+    passPriceMinor: string;
+    passPrice: string;
     interval: string;
   };
   status: string;
-  slotsExpireAt: string | null;
+  passExpiresAt: string | null;
   capacity: {
-    capacity: number;
+    trialClients: number;
     used: number;
-    remaining: number;
+    freeRemaining: number;
     canAddClient: boolean;
     atLimit: boolean;
     blocked: boolean;
+    passActive: boolean;
+    passExpiresAt: string | null;
     unitPriceMinor: string;
     unitPrice: string;
   };
@@ -36,15 +38,12 @@ export type CapacityState =
  * counted in the browser.
  *
  * The UI deliberately mirrors the server's answer instead of deriving it: the
- * free floor, any per-lender promotion and the paid-slot window are all
+ * free trial, any per-lender promotion and the pass window are all
  * server-owned, so a client-side count would disagree with the gate the moment
  * either changed. This is a hint for the user, never the enforcement — invites
  * are still rejected server-side with 402 `CLIENT_LIMIT`.
  */
-export function useLenderCapacity(): [
-  CapacityState,
-  () => void,
-] {
+export function useLenderCapacity(): [CapacityState, () => void] {
   const [state, setState] = useState<CapacityState>({ kind: 'loading' });
 
   const load = useCallback(() => {

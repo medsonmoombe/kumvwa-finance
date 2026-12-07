@@ -69,6 +69,8 @@ void main() {
           reason: path,
         );
       }
+      // Anything outside the pre-login surface parks on the splash, which
+      // then hands the borrower to /login once restore settles.
       expect(
         appRedirect(
           status: AuthStatus.unauthenticated,
@@ -77,7 +79,7 @@ void main() {
           registration: null,
           role: null,
         ),
-        '/login',
+        '/splash',
       );
     });
 
@@ -100,7 +102,7 @@ void main() {
     test('a logged-in borrower is pushed into the client tree', () {
       expect(
         _go('/lender/dashboard', action: RegistrationGateAction.complete),
-        isNull, // lender routes are handled by lender redirect, not this helper
+        '/c/home', // a borrower never lands in the lender tree
       );
       expect(_go('/c/home', action: RegistrationGateAction.complete), isNull);
     });
@@ -172,14 +174,16 @@ void main() {
       );
     });
 
-    test('a KYC-incomplete borrower with no debt is held at the wizard', () {
+    test('an incomplete profile no longer blocks the app', () {
+      // Progressive completion: the borrower reaches their dashboard and is
+      // asked for the lender's fields when they apply, not at sign-in.
       expect(
         _go(
           '/c/loan/loan-1',
           action: RegistrationGateAction.completeRegistration,
           kycComplete: false,
         ),
-        '/c/complete-profile',
+        isNull,
       );
     });
   });

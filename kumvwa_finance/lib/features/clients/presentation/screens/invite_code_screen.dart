@@ -1,16 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
+import 'package:kumvwa_finance/core/theme/app_effects.dart';
 import 'package:kumvwa_finance/core/theme/app_text.dart';
+import 'package:kumvwa_finance/core/widgets/app_button.dart';
+import 'package:kumvwa_finance/core/widgets/app_card.dart';
+import 'package:kumvwa_finance/core/widgets/app_field.dart';
+import 'package:kumvwa_finance/core/widgets/dome_header.dart';
+import 'package:kumvwa_finance/core/widgets/icon_tile.dart';
 import 'package:kumvwa_finance/features/clients/data/invite_repository.dart';
 import 'package:kumvwa_finance/features/clients/domain/client_invite.dart';
 
 /// Pre-login invite entry: a client types the short code their lender gave
 /// them, sees WHO invited them (verified via the public lookup), then
 /// continues to the account-creation form.
+///
+/// Uses the shared dome header, field and button so the step sits inside the
+/// same flow as sign-in rather than switching to a stock AppBar and inputs.
 class InviteCodeScreen extends ConsumerStatefulWidget {
   const InviteCodeScreen({super.key});
 
@@ -81,152 +89,96 @@ class _InviteCodeScreenState extends ConsumerState<InviteCodeScreen> {
   Widget build(BuildContext context) {
     final invite = _invite;
     return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new, size: 18),
-          onPressed: () =>
-              context.canPop() ? context.pop() : context.go('/splash'),
-        ),
-      ),
+      backgroundColor: AppColors.card,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SizedBox(height: 8),
-              Container(
-                width: 60,
-                height: 60,
-                decoration: BoxDecoration(
-                  color: AppColors.green50,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: const Icon(
-                  Icons.password_outlined,
-                  size: 28,
-                  color: AppColors.green700,
-                ),
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            DomeHeader(
+              small: true,
+              padding: const EdgeInsets.fromLTRB(
+                AppInsets.form,
+                14,
+                AppInsets.form,
+                40,
               ),
-              const SizedBox(height: 18),
-              Text(
-                'Have an invite code?',
-                style: GoogleFonts.poppins(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
-                ),
+              child: DomeTitle(
+                title: 'Have an invite code?',
+                subtitle: 'Your lender gives you a code like KMV-7XQ4P.',
+                onBack: () =>
+                    context.canPop() ? context.pop() : context.go('/splash'),
               ),
-              const SizedBox(height: 8),
-              Text(
-                'Your lender gives you a code like KMV-7XQ4P. '
-                'Enter it below to create your account.',
-                style: AppText.subText.copyWith(height: 1.55),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppInsets.form,
+                24,
+                AppInsets.form,
+                32,
               ),
-              const SizedBox(height: 24),
-              TextField(
-                controller: _codeCtrl,
-                textCapitalization: TextCapitalization.characters,
-                autofocus: true,
-                enabled: invite == null && !_checking,
-                onChanged: (_) {
-                  if (_error != null) setState(() => _error = null);
-                  if (_invite != null) setState(() => _invite = null);
-                },
-                onSubmitted: (_) => _lookup(),
-                decoration: InputDecoration(
-                  labelText: 'Invite code',
-                  hintText: 'KMV-7XQ4P',
-                  errorText: _error,
-                  filled: true,
-                  prefixIcon: const Icon(Icons.key_outlined, size: 20),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AppField(
+                    label: 'Invite code',
+                    controller: _codeCtrl,
+                    hint: 'KMV-7XQ4P',
+                    icon: Icons.key_outlined,
+                    textCapitalization: TextCapitalization.characters,
+                    textInputAction: TextInputAction.done,
+                    autofocus: true,
+                    enabled: invite == null && !_checking,
+                    error: _error,
+                    onSubmitted: (_) => _lookup(),
+                    formFieldKey: const ValueKey('invite-code'),
                   ),
-                ),
-                style: GoogleFonts.poppins(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 2.5,
-                  color: AppColors.ink,
-                ),
-              ),
-              const SizedBox(height: 20),
-              if (invite == null)
-                ElevatedButton(
-                  onPressed: _checking ? null : _lookup,
-                  child: _checking
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2.4),
-                        )
-                      : const Text('Verify Code'),
-                )
-              else ...[
-                // Who invited whom — verified against the server before the
-                // client commits any personal data.
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.green50,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFBFE9D2)),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Enter it exactly as your lender sent it.',
+                    style: AppText.fine,
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.verified_user_outlined,
-                            size: 18,
-                            color: AppColors.green700,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              '${invite.businessName} invited '
-                              '${invite.clientName}',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF155C39),
-                              ),
-                            ),
-                          ),
-                        ],
+                  const SizedBox(height: 22),
+                  if (invite == null) ...[
+                    AppButton(
+                      label: 'Verify code',
+                      busy: _checking,
+                      onPressed: _lookup,
+                      icon: Icons.arrow_forward_rounded,
+                    ),
+                  ] else ...[
+                    // Who invited whom — verified against the server before the
+                    // client commits any personal data.
+                    NoticeBanner(
+                      tone: TileTone.green,
+                      title:
+                          '${invite.businessName} invited '
+                          '${invite.clientName}',
+                      message: (invite.phoneMasked ?? '').isNotEmpty
+                          ? 'For the phone ending ${invite.phoneMasked}'
+                          : 'Confirm this is your lender before you continue.',
+                    ),
+                    const SizedBox(height: 16),
+                    AppButton(
+                      label: 'Create my account',
+                      onPressed: _continue,
+                      icon: Icons.arrow_forward_rounded,
+                    ),
+                    const SizedBox(height: 2),
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _invite = null;
+                        _codeCtrl.clear();
+                      }),
+                      child: Text(
+                        'Use a different code',
+                        style: AppText.linkLabel.copyWith(fontSize: 12.5),
                       ),
-                      if ((invite.phoneMasked ?? '').isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          'For the phone ending ${invite.phoneMasked}',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: Color(0xFF3D7A5C),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton(
-                  onPressed: _continue,
-                  child: const Text('Create My Account'),
-                ),
-                TextButton(
-                  onPressed: () => setState(() {
-                    _invite = null;
-                    _codeCtrl.clear();
-                  }),
-                  child: const Text('Use a different code'),
-                ),
-              ],
-              const SizedBox(height: 24),
-            ],
-          ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

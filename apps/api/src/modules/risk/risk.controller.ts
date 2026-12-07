@@ -8,7 +8,7 @@ import { RiskService } from './risk.service';
 
 /**
  * Lender-facing risk read for ONE client, used by the console review drawer.
- * The client must be linked to the caller's tenant — object-level isolation,
+ * The client must be linked to the caller's tenant, object-level isolation,
  * 404 (never 403) otherwise, so client ids can't be probed across tenants.
  */
 @Roles('tenant_owner', 'tenant_staff')
@@ -20,10 +20,7 @@ export class TenantRiskController {
   ) {}
 
   @Get(':id/risk')
-  async forTenant(
-    @CurrentUser() u: TokenClaims,
-    @Param('id') clientId: string,
-  ) {
+  async forTenant(@CurrentUser() u: TokenClaims, @Param('id') clientId: string) {
     const link = await this.prisma.clientLenderLink.findUnique({
       where: {
         clientId_tenantId: { clientId, tenantId: u.tenantId! },

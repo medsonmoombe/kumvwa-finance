@@ -1,32 +1,4 @@
-/**
- * One-off data repair: backfill interest accounting for loans issued BEFORE the
- * `20261002120000_loan_terms_and_interest` migration.
- *
- * That migration added `Installment.interestMinor` and `Repayment.interestMinor`
- * with `DEFAULT 0` but did NOT backfill the rows that already existed. Every
- * repayment recorded against a pre-existing installment therefore booked 0
- * interest, so `/reports/summary`'s `interestCollectedMinor` — which sums
- * `Repayment.interestMinor` — stayed at 0 while `interestContractedMinor`
- * (computed live from `totalDue − principal − fee`) showed a healthy number.
- *
- * Recomputes both columns from the loan's own terms:
- *
- *   • `Installment.interestMinor` — the flat interest (`totalDue − principal −
- *     fee`) spread over the ORIGINAL installments in proportion to their size.
- *     A rollover-appended extension row (seq > termCount) is interest in full.
- *
- *   • `Repayment.interestMinor` — the interest recognised on the schedule so
- *     far (`Σ interestPaidOnInstallment`), the same figure the loan detail
- *     exposes as `interestPaidMinor`. Only the per-loan SUM is load-bearing
- *     (`Repayment.interestMinor` is never surfaced on a receipt or API row), so
- *     the split across the loan's repayments only has to add up; it is done in
- *     proportion to each repayment's size.
- *
- * Safe to re-run: every value is recomputed from repayment amounts and the
- * loan's terms, never from the (possibly zero) current column.
- *
- * Run: pnpm --filter @kumvwa/api prisma:backfill-interest
- */
+
 import { PrismaClient } from '@prisma/client';
 import {
   distributeInterest,

@@ -11,6 +11,11 @@ services:
     plan: free
     ipAllowList: []
 
+  # ── Shared API/worker environment ──────────────────────────────────────────
+  # Both processes run from the same image (apps/api/Dockerfile builds the
+  # worker too), so they must see identical secrets: the worker issues the
+  # invoices the API reads and sends the mail the API queued.
+
   # ── API (NestJS) ───────────────────────────────────────────────────────────
   - type: web
     name: kumvwa-api
@@ -37,6 +42,13 @@ services:
         sync: false
       - key: APP_BASE_URL
         sync: false
+      # The console is hosted on Vercel and the API on onrender.com: two
+      # different sites, so a SameSite=Strict refresh cookie is never sent and
+      # every console session dies after 15 minutes. `none` forces Secure, and
+      # the refresh/logout routes reject a mismatched Origin, so a third-party
+      # site still cannot drive the cookie.
+      - key: COOKIE_SAMESITE
+        value: none
       - key: JWT_ACCESS_SECRET
         generateValue: true
       - key: JWT_REFRESH_SECRET
@@ -47,10 +59,21 @@ services:
         generateValue: true
       - key: OTP_DEV_MODE
         value: false
-      # TEMPORARY: console sign-in is credentials-only (no OTP screen).
-      # Flip to 'enabled' to restore console 2FA.
+      # Console two-factor stays ON in production. The API refuses to boot with
+      # this disabled, because it would let a stolen password mint a console
+      # session for any lender.
       - key: CONSOLE_OTP_FLOW
-        value: disabled
+        value: enabled
+      # One-time codes must actually be delivered in prod: the API refuses to
+      # boot with SMS_PROVIDER=none, which marks codes sent without sending.
+      - key: SMS_PROVIDER
+        value: africastalking
+      - key: AFRICASTALKING_API_KEY
+        sync: false
+      - key: AFRICASTALKING_USERNAME
+        sync: false
+      - key: SMS_SENDER_ID
+        value: KUMVWA
       - key: SMTP_HOST
         value: smtp.gmail.com
       - key: SMTP_PORT
@@ -82,15 +105,69 @@ services:
         sync: false
       - key: S3_BUCKET
         value: kumvwa-documents
+      # ── Payments ──
+      # The API refuses to boot in prod unless the driver is set explicitly AND
+      # the webhook secret is not the shipped dev value. v1 ships on the
+      # sandbox rail: charges are approved without moving money, which is a
+      # launch decision, not a configuration accident — hence the explicit
+      # opt-in below. To take real money set PAYMENTS_DRIVER=live, add the rail
+      # credentials (MTN_MOMO_*, AIRTEL_MONEY_*, ZAMTEL_KWACHA_*, CARD_PSP_*)
+      # and remove PAYMENTS_ALLOW_SANDBOX_IN_PROD.
+      - key: PAYMENTS_DRIVER
+        value: sandbox
+      - key: PAYMENTS_ALLOW_SANDBOX_IN_PROD
+        value: true
+      - key: PAYMENTS_WEBHOOK_SECRET
+        generateValue: true
       - key: REQUEST_MIN_KWACHA
         value: 100
       - key: REQUEST_MAX_TERM
         value: 12
       - key: CREDIT_LIMIT_NO_HISTORY_KWACHA
         value: 1000
+      # One rollover per loan is a hard platform cap (see ROLLOVER_MAX in
+      # apps/api/src/config/env.ts); asking for 2 only makes the deploy look
+      # more permissive than the code is.
       - key: ROLLOVER_MAX
-        value: 2
+        value: 1
       - key: DEV_AUTO_VERIFY_TENANTS
         value: false
 
-
+  # ── Worker ─────────────────────────────────────────────────────────────────
+  # Nothing issues invoices, sends the email outbox, fans out push, advances the
+  # payout queue or runs dunning without this process. It reuses the API image
+  # and only swaps the command.
+  - type: worker
+    name: kumvwa-worker
+    runtime: docker
+    dockerfilePath: apps/api/Dockerfile
+    dockerContext: .
+    plan: starter
+    dockerCommand: node apps/worker/dist/main.js
+    envVars:
+      - key: NODE_ENV
+        value: prod
+      - key: DATABASE_URL
+        fromDatabase:
+          name: kumvwa-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: kumvwa-redis
+          type: redis
+          property: connectionString
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: 587
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      # Blank = push is logged instead of sent; in-app notifications still work.
+      - key: FCM_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: FCM_PROJECT_ID
+        sync: false

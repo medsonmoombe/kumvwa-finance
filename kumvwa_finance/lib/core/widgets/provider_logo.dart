@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kumvwa_finance/core/widgets/image_decode.dart';
 
 import 'package:kumvwa_finance/core/domain/pay_provider.dart';
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
@@ -11,6 +12,10 @@ extension PayProviderBrand on PayProvider {
     PayProvider.airtelMoney => 'https://logo.clearbit.com/airtel.com',
     PayProvider.mtnMomo => 'https://logo.clearbit.com/mtn.com',
     PayProvider.zamtelKwacha => 'https://logo.clearbit.com/zamtel.co.zm',
+    // The aggregator is infrastructure, not a consumer brand. Nothing in the
+    // app names it: the borrower sees their own mobile money, and the platform
+    // keeps the partner relationship to itself.
+    PayProvider.lipila => '',
     PayProvider.bank => 'https://logo.clearbit.com/absa.co.zm',
   };
 
@@ -18,6 +23,7 @@ extension PayProviderBrand on PayProvider {
     PayProvider.airtelMoney => const Color(0xFFE40000),
     PayProvider.mtnMomo => const Color(0xFFFFCB05),
     PayProvider.zamtelKwacha => const Color(0xFF00954C),
+    PayProvider.lipila => const Color(0xFF0F4C81),
     PayProvider.bank => const Color(0xFF1A4FBF),
   };
 
@@ -26,6 +32,7 @@ extension PayProviderBrand on PayProvider {
     PayProvider.airtelMoney => 'Airtel',
     PayProvider.mtnMomo => 'MTN',
     PayProvider.zamtelKwacha => 'Zamtel',
+    PayProvider.lipila => 'Mobile money',
     PayProvider.bank => 'Bank',
   };
 
@@ -56,13 +63,20 @@ class ProviderLogo extends StatelessWidget {
         border: Border.all(color: AppColors.line),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Image.network(
-        provider.logoUrl,
-        fit: BoxFit.contain,
-        errorBuilder: (_, _, _) => _FallbackTile(provider: provider),
-        loadingBuilder: (context, child, progress) =>
-            progress == null ? child : _LoadingTile(size: size),
-      ),
+      child: provider.logoUrl.isEmpty
+          ? _FallbackTile(provider: provider)
+          : Image.network(
+              provider.logoUrl,
+              width: size,
+              height: size,
+              // Logos arrive at whatever the lender uploaded; decode to the box they
+              // are drawn in instead of keeping the full-resolution bitmap cached.
+              cacheWidth: decodeWidthFor(context, size),
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => _FallbackTile(provider: provider),
+              loadingBuilder: (context, child, progress) =>
+                  progress == null ? child : _LoadingTile(size: size),
+            ),
     );
   }
 }
@@ -78,17 +92,23 @@ class _FallbackTile extends StatelessWidget {
       color: provider.fallbackColor,
       alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: 3),
-      child: Text(
-        provider.fallbackLabel,
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w800,
-          color: provider.fallbackTextColor,
-          height: 1.05,
-          letterSpacing: -0.3,
-        ),
-      ),
+      child: provider == PayProvider.lipila
+          ? Icon(
+              Icons.smartphone_rounded,
+              size: 18,
+              color: provider.fallbackTextColor,
+            )
+          : Text(
+              provider.fallbackLabel,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: provider.fallbackTextColor,
+                height: 1.05,
+                letterSpacing: -0.3,
+              ),
+            ),
     );
   }
 }

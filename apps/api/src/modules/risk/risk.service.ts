@@ -89,10 +89,7 @@ export class RiskService {
     return {
       score,
       band: score === null ? null : bandFromScore(score),
-      limitKwacha: creditLimitKwacha(
-        score,
-        this.env.CREDIT_LIMIT_NO_HISTORY_KWACHA,
-      ),
+      limitKwacha: creditLimitKwacha(score, this.env.CREDIT_LIMIT_NO_HISTORY_KWACHA),
       source: 'internal' as const,
     };
   }

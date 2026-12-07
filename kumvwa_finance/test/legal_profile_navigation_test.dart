@@ -4,7 +4,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'package:kumvwa_finance/core/network/api_client.dart';
 import 'package:kumvwa_finance/core/router/app_router.dart';
@@ -27,7 +26,9 @@ class _FakeAuthRepository implements AuthRepository {
   Future<UserSession?> restoreSession() async => UserSession(
     token: 'test-jwt',
     userId: 'u_001',
-    displayName: role == 'business' ? 'Chilenje Community SACCO' : 'Mwansa Bwalya',
+    displayName: role == 'business'
+        ? 'Chilenje Community SACCO'
+        : 'Mwansa Bwalya',
     phone: '0971234567',
     role: role,
     profileComplete: true,
@@ -44,7 +45,10 @@ class _FakeApiClient extends ApiClient {
   _FakeApiClient() : super(tokenStore: TokenStore(), onSessionExpired: () {});
 
   @override
-  Future<Response<dynamic>> getA(String path, {Map<String, dynamic>? query}) async {
+  Future<Response<dynamic>> getA(
+    String path, {
+    Map<String, dynamic>? query,
+  }) async {
     final data = switch (path) {
       '/tenants/me' => <String, dynamic>{
         'status': 'active',
@@ -93,10 +97,7 @@ Future<ProviderContainer> _pumpAt(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp.router(
-        theme: AppTheme.light(),
-        routerConfig: router,
-      ),
+      child: MaterialApp.router(theme: AppTheme.light(), routerConfig: router),
     ),
   );
   await tester.pump();
@@ -116,9 +117,7 @@ Future<void> _settleRoute(WidgetTester tester) async {
 }
 
 void main() {
-  setUpAll(() {
-    GoogleFonts.config.allowRuntimeFetching = false;
-  });
+  setUpAll(() {});
 
   // Terms/Privacy live on the lender profile. Before the redirect fix they
   // were bounced back to `/lender/home` because `/legal/*` started with

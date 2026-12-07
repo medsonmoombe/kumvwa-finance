@@ -8,7 +8,7 @@ const freePlan = {
   key: 'free',
   name: 'Free',
   includedClients: 3,
-  pricePerExtraClientMinor: 10_000n, // K100
+  pricePerExtraClientMinor: 10_000n, // K100 pass
   interval: 'monthly',
   active: true,
   isDefault: true,
@@ -24,9 +24,7 @@ function setup(
 ) {
   const prisma = {
     tenantSubscription: {
-      findUnique: jest
-        .fn()
-        .mockResolvedValue(overrides.sub === undefined ? null : overrides.sub),
+      findUnique: jest.fn().mockResolvedValue(overrides.sub === undefined ? null : overrides.sub),
     },
     clientLenderLink: {
       count: jest.fn().mockResolvedValue(overrides.used ?? 0),
@@ -35,29 +33,27 @@ function setup(
       // No subscription → the platform default plan.
       findFirst: jest
         .fn()
-        .mockResolvedValue(
-          overrides.plan === undefined ? freePlan : overrides.plan,
-        ),
+        .mockResolvedValue(overrides.plan === undefined ? freePlan : overrides.plan),
       // Has a subscription → its plan by id.
       findUnique: jest
         .fn()
-        .mockResolvedValue(
-          overrides.planLookup === undefined ? freePlan : overrides.planLookup,
-        ),
+        .mockResolvedValue(overrides.planLookup === undefined ? freePlan : overrides.planLookup),
     },
   };
   const svc = new BillingService(asPrisma(prisma), asAudit(auditMock()));
   return { svc, prisma };
 }
 
-const live = (extraSlots: number) => ({
+/** A subscription holding a live pass (`extraSlots` is the pass marker). */
+const withPass = (over: Record<string, unknown> = {}) => ({
   id: 'sub1',
   planId: 'p1',
   status: 'active',
   includedClientsOverride: null,
   priceOverrideMinor: null,
-  extraSlots,
+  extraSlots: 1,
   slotsExpireAt: new Date(Date.now() + 10 * 86_400_000),
+  ...over,
 });
 
 async function expectThrown(p: Promise<unknown>, status: number) {
@@ -71,69 +67,75 @@ async function expectThrown(p: Promise<unknown>, status: number) {
   }
 }
 
-describe('BillingService.assertCanAddClient (the free-3 / K100 rule)', () => {
-  it('allows a 4th client up to the free floor', async () => {
+describe('BillingService.assertCanAddClient (3 free clients, then a monthly pass)', () => {
+  it('allows clients while the free trial lasts', async () => {
     const { svc } = setup({ used: 0 });
     await expect(svc.assertCanAddClient('t1')).resolves.toMatchObject({
-      capacity: 3,
+      trialClients: 3,
       used: 0,
       canAdd: true,
     });
 
-    const { svc: full } = setup({ used: 2 });
-    await expect(full.assertCanAddClient('t1')).resolves.toMatchObject({
+    const { svc: two } = setup({ used: 2 });
+    await expect(two.assertCanAddClient('t1')).resolves.toMatchObject({
       used: 2,
-      remaining: 1,
+      freeRemaining: 1,
       canAdd: true,
     });
   });
 
-  it('blocks at 3 clients with 402 CLIENT_LIMIT (buy slots to continue)', async () => {
+  it('blocks the 4th client with 402 CLIENT_LIMIT (the pass paywall)', async () => {
     const { svc } = setup({ used: 3 });
     const body = await expectThrown(svc.assertCanAddClient('t1'), HttpStatus.PAYMENT_REQUIRED);
-    expect(body).toMatchObject({ code: 'CLIENT_LIMIT', capacity: 3, used: 3, remaining: 0 });
-    // K100 per extra client, quoted back so the UI can upsell.
-    expect(body['unitPriceMinor']).toBe('10000');
-    expect(String(body['message'])).toContain('client limit');
-  });
-
-  it('lets paid slots lift the cap (3 free + 2 bought = 5)', async () => {
-    const { svc } = setup({ sub: live(2), used: 3 });
-    await expect(svc.assertCanAddClient('t1')).resolves.toMatchObject({
-      capacity: 5,
+    expect(body).toMatchObject({
+      code: 'CLIENT_LIMIT',
+      trialClients: 3,
       used: 3,
-      remaining: 2,
-      canAdd: true,
     });
+    // The pass price is quoted back so the UI can upsell it.
+    expect(body['unitPriceMinor']).toBe('10000');
+    expect(body['passPriceMinor']).toBe('10000');
+    expect(String(body['message'])).toContain('free clients');
+    expect(String(body['message'])).toContain('unlimited');
   });
 
-  it('drops back to the free floor once the month lapses', async () => {
-    const expired = { ...live(2), slotsExpireAt: new Date(Date.now() - 1000) };
-    const { svc } = setup({ sub: expired, used: 3 });
+  it('a live pass lifts the cap with no client limit at all', async () => {
+    for (const used of [3, 4, 25, 250]) {
+      const { svc } = setup({ sub: withPass(), used });
+      await expect(svc.assertCanAddClient('t1')).resolves.toMatchObject({
+        used,
+        canAdd: true,
+        passActive: true,
+      });
+    }
+  });
+
+  it('drops back to the paywall once the pass month lapses', async () => {
+    const expired = withPass({ slotsExpireAt: new Date(Date.now() - 1000) });
+    const { svc } = setup({ sub: expired, used: 12 });
     const body = await expectThrown(svc.assertCanAddClient('t1'), HttpStatus.PAYMENT_REQUIRED);
-    expect(body).toMatchObject({ code: 'CLIENT_LIMIT', capacity: 3, used: 3 });
+    expect(body).toMatchObject({ code: 'CLIENT_LIMIT', trialClients: 3, used: 12 });
   });
 
   it('respects a platform-admin override (promotion: 10 free)', async () => {
-    const promo = { ...live(0), includedClientsOverride: 10 };
+    const promo = withPass({ extraSlots: 0, slotsExpireAt: null, includedClientsOverride: 10 });
     const { svc } = setup({ sub: promo, used: 9 });
     await expect(svc.assertCanAddClient('t1')).resolves.toMatchObject({
-      capacity: 10,
-      remaining: 1,
+      trialClients: 10,
+      freeRemaining: 1,
       canAdd: true,
     });
   });
 
   it('hard-blocks a suspended lender with 403 BILLING_SUSPENDED', async () => {
-    const suspended = { ...live(0), status: 'suspended' };
+    const suspended = withPass({ status: 'suspended' });
     const { svc } = setup({ sub: suspended, used: 1 });
     const body = await expectThrown(svc.assertCanAddClient('t1'), HttpStatus.FORBIDDEN);
     expect(body).toMatchObject({ code: 'BILLING_SUSPENDED' });
   });
 
-  it('stopped counting paid slots as capacity when suspended', async () => {
-    // A suspended lender owns live slots, but capacity must be 0, not 5.
-    const suspended = { ...live(5), status: 'suspended' };
+  it('a suspended lender holding a pass is still blocked', async () => {
+    const suspended = withPass({ status: 'suspended' });
     const { svc } = setup({ sub: suspended, used: 0 });
     const body = await expectThrown(svc.assertCanAddClient('t1'), HttpStatus.FORBIDDEN);
     expect(body).toMatchObject({ code: 'BILLING_SUSPENDED' });
@@ -141,28 +143,28 @@ describe('BillingService.assertCanAddClient (the free-3 / K100 rule)', () => {
 });
 
 describe('BillingService.quote', () => {
-  it('prices N extra clients at K100 each', async () => {
+  it('prices one monthly pass, ignoring client counts', async () => {
     const { svc } = setup();
-    await expect(svc.quote('t1', 2)).resolves.toMatchObject({
-      count: 2,
-      unitPriceMinor: '10000',
-      totalMinor: '20000',
-      total: '200.00',
+    await expect(svc.quote('t1')).resolves.toMatchObject({
+      priceMinor: '10000',
+      price: '100.00',
       interval: 'monthly',
+      extendsFrom: null,
     });
   });
 
   it('uses the admin override price when one is set', async () => {
-    const promo = { ...live(0), priceOverrideMinor: 5_000n };
+    const promo = withPass({ extraSlots: 0, slotsExpireAt: null, priceOverrideMinor: 5_000n });
     const { svc } = setup({ sub: promo });
-    await expect(svc.quote('t1', 3)).resolves.toMatchObject({
-      totalMinor: '15000',
-      unitPriceMinor: '5000',
+    await expect(svc.quote('t1')).resolves.toMatchObject({
+      priceMinor: '5000',
+      price: '50.00',
     });
   });
 
-  it('rejects a non-positive slot count', async () => {
-    const { svc } = setup();
-    await expect(svc.quote('t1', 0)).rejects.toThrow(/positive integer/i);
+  it('reports the expiry a renewal extends from', async () => {
+    const { svc } = setup({ sub: withPass() });
+    const q = await svc.quote('t1');
+    expect(q.extendsFrom).toBeInstanceOf(Date);
   });
 });

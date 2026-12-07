@@ -1,7 +1,7 @@
 /// The business clock, on the client side.
 ///
-/// A loan's due date is a *Zambian civil date* — the day a Zambian borrower
-/// would read off a calendar — not an instant. Counting down to it therefore
+/// A loan's due date is a *Zambian civil date*, the day a Zambian borrower
+/// would read off a calendar, not an instant. Counting down to it therefore
 /// has to be done against Zambia's "today", not the phone's: a handset set to
 /// UTC would otherwise show a day-count that is two hours out of step, and a
 /// borrower travelling outside Zambia would see their due date shift.

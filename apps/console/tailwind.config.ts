@@ -18,6 +18,7 @@ export default {
         surface: '#F5F7FB',
         danger: { 50: '#FDECEC', 500: '#C03538' },
         warn: { 50: '#FDF3E0', 500: '#B26A00' },
+        gold: { 200: '#FDE68A', 400: '#FBBF24', 500: '#EFAF2E' },
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],

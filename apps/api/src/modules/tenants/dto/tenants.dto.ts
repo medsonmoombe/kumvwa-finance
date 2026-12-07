@@ -1,12 +1,21 @@
+import { Type } from 'class-transformer';
+
+import { REQUIREMENT_KINDS } from '../../../common/requirements/profile-requirements';
 import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
   IsEmail,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Min,
   MinLength,
   Matches,
   MaxLength,
+  ValidateNested,
 } from 'class-validator';
 
 export class SubmitVerificationDto {
@@ -30,6 +39,48 @@ export class ResubmitVerificationDto {
     message: 'Enter a valid NRC number, e.g. 245711/63/1',
   })
   ownerNrc!: string;
+}
+
+/** One row of the lender's apply-before checklist. */
+export class RequirementItemDto {
+  @Matches(/^[a-z][a-z0-9_]{1,39}$/, {
+    message: 'Use lowercase letters, digits and underscores',
+  })
+  field!: string;
+
+  /// Required when `field` is not a platform catalogue key.
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  label?: string;
+
+  /// How the borrower answers: text | number | date | yes_no | file.
+  @IsOptional()
+  @IsIn([...REQUIREMENT_KINDS])
+  kind?: string;
+
+  @IsBoolean()
+  required!: boolean;
+
+  /** The lender's own wording, shown to the borrower under the field. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  note?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  sortOrder?: number;
+}
+
+/** Replaces the whole checklist — what you send is exactly what is required. */
+export class UpdateRequirementsDto {
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => RequirementItemDto)
+  items!: RequirementItemDto[];
 }
 
 /** Editable business record for a rejected application. */

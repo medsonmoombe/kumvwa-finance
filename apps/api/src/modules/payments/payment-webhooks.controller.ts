@@ -28,15 +28,11 @@ export class PaymentWebhooksController {
   @Post(':provider')
   @HttpCode(200)
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
-  handle(
-    @Param('provider') provider: string,
-    @Req() req: RawBodyRequest<Request>,
-  ) {
+  handle(@Param('provider') provider: string, @Req() req: RawBodyRequest<Request>) {
     if (!(PAYMENT_PROVIDERS as readonly string[]).includes(provider)) {
       throw new BadRequestException(`Unknown payment provider: ${provider}`);
     }
-    const raw =
-      req.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}), 'utf8');
+    const raw = req.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}), 'utf8');
     const headers = req.headers as Record<string, string | string[] | undefined>;
     return this.payments.handleWebhook(provider as PaymentProvider, raw, headers);
   }

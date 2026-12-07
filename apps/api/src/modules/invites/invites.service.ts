@@ -15,6 +15,8 @@ import { FilesService } from '../files/files.service';
 import { DEFAULT_PRIMARY_COLOR } from '../terms/terms.service';
 import { PasswordService } from '../../common/crypto/password.service';
 import { EmailService } from '../../common/email/email.service';
+import { inviteEmail, inviteResendEmail } from '../../common/email/templates';
+import { qrDataUrl } from '../../common/email/qr';
 import { normalizeZmPhone } from '../../common/utils/phone.util';
 import { Env, ENV } from '../../config/env';
 import type { CompleteInviteDto, CreateInviteDto } from './dto/invites.dto';
@@ -49,14 +51,15 @@ export class InvitesService {
   async create(tenantId: string, actorId: string, dto: CreateInviteDto) {
     const phone = this.normalize(dto.phone);
 
-    // Client-slot billing: the first 3 clients are free, each additional one
-    // costs K100/month. Enforced here AND at completion so a lender is told
-    // before the invite email goes out. Throws 402 CLIENT_LIMIT at capacity.
+    // Client-access billing: the first 3 clients are free (once), after which
+    // a monthly pass (K100) unlocks unlimited inviting. Enforced here AND at
+    // completion so a lender is told before the invite email goes out. Throws
+    // 402 CLIENT_LIMIT when the trial is spent and no pass is live.
     await this.billing.assertCanAddClient(tenantId);
 
     // Phone numbers are unique in this system. Refuse to mint a fresh invite
     // for a number that already registered (as a borrower OR a lender) or
-    // that already has a pending invite — otherwise a second invite would sit
+    // that already has a pending invite, otherwise a second invite would sit
     // in limbo, or worse, silently link somebody to a lender they don't want.
     const existingUser = await this.prisma.user.findUnique({
       where: { phone },
@@ -82,14 +85,35 @@ export class InvitesService {
         throw new ConflictException('This phone number is already registered');
       }
     }
+    // An existing borrower can be invited from ANY phone or email they own, so
+    // the person behind the invite is recognised up front. The lender is never
+    // told whether the person is already on Kumvwa; only the app and the
+    // acceptance step use this.
+    const inviteAddress = dto.email.trim().toLowerCase();
+    let matchedClientId = existingUser?.clientId ?? null;
+    const byEmail = await this.prisma.client.findFirst({
+      where: { email: inviteAddress },
+      select: { id: true },
+    });
+    // A phone belonging to one client and an email belonging to another is not
+    // a person we can guess about; stop instead of linking the wrong account.
+    if (matchedClientId && byEmail && byEmail.id !== matchedClientId) {
+      throw new ConflictException(
+        'These details belong to different accounts. Check the phone number and email.',
+      );
+    }
+    matchedClientId = matchedClientId ?? byEmail?.id ?? null;
+
     const duplicate = await this.prisma.invite.findFirst({
-      where: { tenantId, phone, status: 'pending' },
+      where: {
+        tenantId,
+        status: 'pending',
+        OR: [{ phone }, { email: inviteAddress }],
+      },
       select: { id: true },
     });
     if (duplicate) {
-      throw new ConflictException(
-        'This phone number already has a pending invite',
-      );
+      throw new ConflictException('This person already has a pending invite');
     }
 
     const code = await this.newCode();
@@ -99,6 +123,12 @@ export class InvitesService {
         tenantId,
         clientName: dto.clientName.trim(),
         phone,
+        // Stored so `resend` can address the SAME recipient. Deriving it from
+        // the email outbox later could pick up another lender's invite.
+        email: inviteAddress,
+        // Set when this person already has a client row (phone OR email).
+        // Completion then links that client instead of minting a duplicate.
+        clientId: matchedClientId,
         createdBy: actorId,
         expiresAt: new Date(Date.now() + INVITE_TTL_DAYS * 86_400_000),
       },
@@ -120,24 +150,31 @@ export class InvitesService {
       where: { id: tenantId },
       select: { name: true },
     });
-    const inviteSubject = `You're invited — ${tenant?.name ?? 'Kumvwa Finance'}`;
-    const inviteBody = [
-      `Hi ${dto.clientName},`,
-      '',
-      `${tenant?.name ?? 'A lender'} has invited you to join them on Kumvwa Finance.`,
-      '',
-      '1. Download the Kumvwa Finance app (Android).',
-      `2. Enter your invite code: ${code}`,
-      `   Or tap this link on your phone: kumvwa:///invite/${code}`,
-      '',
-      `This invite expires on ${invite.expiresAt.toDateString()}.`,
-    ].join('\n');
-    await this.prisma.emailOutbox.create({
-      data: { to: dto.email.toLowerCase(), subject: inviteSubject, body: inviteBody, purpose: 'invite' },
+    // A brand-new borrower needs the app; an existing one is already in it,
+    // so the Play Store QR is only attached when no client row was matched.
+    const qr = matchedClientId
+      ? undefined
+      : await qrDataUrl(this.env.PLAY_STORE_URL);
+    const mail = inviteEmail({
+      clientName: dto.clientName.trim(),
+      lenderName: tenant?.name ?? 'Kumvwa Finance',
+      code,
+      expiresAt: invite.expiresAt,
+      qrDataUrl: qr,
+      existingAccount: !!matchedClientId,
     });
-    await this.email.send(dto.email.toLowerCase(), inviteSubject, inviteBody);
+    await this.prisma.emailOutbox.create({
+      data: {
+        to: dto.email.toLowerCase(),
+        subject: mail.subject,
+        body: mail.text,
+        purpose: 'invite',
+      },
+    });
+    // Queued by the outbox row above; the response does not wait on SMTP.
+    this.email.sendInBackground(dto.email.toLowerCase(), mail);
 
-    // The raw code is returned exactly once — only its hash is stored.
+    // The raw code is returned exactly once, only its hash is stored.
     // `token` is kept as a legacy alias for existing console callers.
     // `link` is the app download page so the share card can pair the
     // download link with the redemption code.
@@ -182,11 +219,149 @@ export class InvitesService {
       primaryColor: invite.tenant.primaryColor ?? DEFAULT_PRIMARY_COLOR,
       tagline: invite.tenant.tagline,
       logoUrl: invite.tenant.logoFile
-        ? await this.files.presignGet(invite.tenant.logoFile.storageKey, invite.tenant.logoFile.mime)
+        ? await this.files.presignGet(
+            invite.tenant.logoFile.storageKey,
+            invite.tenant.logoFile.mime,
+          )
         : null,
       // The invited person still needs the app before they can redeem the
       // code in-app, so the public lookup surfaces the download link too.
       link: this.env.APP_DOWNLOAD_URL,
+    };
+  }
+
+  /**
+   * A signed-in borrower's pending invites from lenders they are not linked
+   * to yet. The code is never returned: it lives in the lender's email, and
+   * accepting asks for it as proof.
+   */
+  async listForClient(clientId: string) {
+    const client = await this.prisma.client.findUnique({
+      where: { id: clientId },
+      select: { phone: true, email: true },
+    });
+    if (!client) throw new NotFoundException('Client not found');
+
+    const links = await this.prisma.clientLenderLink.findMany({
+      where: { clientId },
+      select: { tenantId: true },
+    });
+    const rows = await this.prisma.invite.findMany({
+      where: {
+        status: 'pending',
+        expiresAt: { gt: new Date() },
+        tenantId: { notIn: links.map((l) => l.tenantId) },
+        OR: [
+          { clientId },
+          { phone: client.phone },
+          ...(client.email ? [{ email: client.email }] : []),
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        clientName: true,
+        tenantId: true,
+        createdAt: true,
+        expiresAt: true,
+        tenant: { select: { name: true } },
+      },
+    });
+
+    return {
+      items: rows.map((r) => ({
+        id: r.id,
+        lenderId: r.tenantId,
+        lenderName: r.tenant.name,
+        invitedName: r.clientName,
+        createdAt: r.createdAt,
+        expiresAt: r.expiresAt,
+      })),
+    };
+  }
+
+  /**
+   * Accepting while signed in: the session is the proof, so unlike the public
+   * complete route no password is asked for. The invite must still match this
+   * client by id, phone or email, so a forwarded code can't attach a stranger.
+   */
+  async acceptForClient(clientId: string, actorId: string, rawCode: string, req: Request) {
+    const invite = await this.prisma.invite.findUnique({
+      where: { tokenHash: this.hashToken(rawCode) },
+      include: { tenant: { select: { name: true } } },
+    });
+    if (!invite || invite.status !== 'pending') {
+      throw new NotFoundException('That invite code is not valid or was already used');
+    }
+    if (invite.expiresAt < new Date()) {
+      await this.prisma.invite.update({
+        where: { id: invite.id },
+        data: { status: 'expired' },
+      });
+      throw new NotFoundException('That invite has expired. Ask your lender for a new one');
+    }
+
+    const client = await this.prisma.client.findUnique({
+      where: { id: clientId },
+      select: { id: true, phone: true, email: true },
+    });
+    if (!client) throw new NotFoundException('Client not found');
+
+    const belongs =
+      invite.clientId === clientId ||
+      invite.phone === client.phone ||
+      (!!client.email && invite.email === client.email);
+    if (!belongs) {
+      throw new NotFoundException('That invite code is not valid for your account');
+    }
+
+    const existing = await this.prisma.clientLenderLink.findUnique({
+      where: {
+        clientId_tenantId: { clientId, tenantId: invite.tenantId },
+      },
+      select: { id: true },
+    });
+    if (!existing) await this.billing.assertCanAddClient(invite.tenantId);
+
+    await this.prisma.$transaction(async (tx) => {
+      if (!existing) {
+        await tx.clientLenderLink.create({
+          data: { clientId, tenantId: invite.tenantId },
+        });
+      }
+      if (!client.email) {
+        const taken = await tx.client.findFirst({
+          where: { email: invite.email, NOT: { id: clientId } },
+          select: { id: true },
+        });
+        if (!taken) {
+          await tx.client.update({
+            where: { id: clientId },
+            data: { email: invite.email },
+          });
+        }
+      }
+      await tx.invite.update({
+        where: { id: invite.id },
+        data: { status: 'completed', clientId, completedAt: new Date() },
+      });
+    });
+
+    await this.audit.record({
+      actorId,
+      action: 'invite.accept_client',
+      description: 'Signed-in client accepted a lender invite',
+      entity: 'Invite',
+      entityId: invite.id,
+      tenantId: invite.tenantId,
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    return {
+      lenderId: invite.tenantId,
+      lenderName: invite.tenant.name,
+      alreadyLinked: !!existing,
     };
   }
 
@@ -203,7 +378,7 @@ export class InvitesService {
         where: { id: invite.id },
         data: { status: 'expired' },
       });
-      throw new BadRequestException('Invite expired — ask for a new one');
+      throw new BadRequestException('Invite expired: ask for a new one');
     }
 
     // Option-A flow: the invite mints the ACCOUNT only (name + password).
@@ -213,41 +388,140 @@ export class InvitesService {
       include: { client: { select: { id: true } } },
     });
 
-    // Completing an invite mints (or links) a client, so it must fit within
-    // the lender's paid capacity — the same 402 CLIENT_LIMIT gate as create().
+    // Completing an invite mints (or links) a client, so it must still be
+    // allowed, the same 402 CLIENT_LIMIT gate as create().
     await this.billing.assertCanAddClient(invite.tenantId);
+
+    // ── Existing person, recognised at invite time by phone OR email ──
+    // The invite points at their client row, so accepting it links that row
+    // instead of minting a second account. Nobody, least of all the lender, is
+    // told this happened: the response looks like any other successful claim.
+    if (invite.clientId) {
+      const owner = await this.prisma.user.findFirst({
+        where: { clientId: invite.clientId },
+        select: { id: true, passwordHash: true },
+      });
+      if (!owner) {
+        throw new BadRequestException('This invite cannot be completed in the app');
+      }
+      const passwordOk =
+        !!dto.password && (await this.passwords.verify(owner.passwordHash, dto.password));
+      if (!passwordOk) {
+        // Signing in to the account that received the invite is the proof of
+        // ownership. No account details are echoed back.
+        throw new ConflictException(
+          'This invite is for an existing Kumvwa account. Sign in with that account to accept it.',
+        );
+      }
+      await this.prisma.$transaction(async (tx) => {
+        const linkClientId = invite.clientId!;
+        // The invite carries the lender's address. Copy it onto a client that
+        // has none, so the profile step is already filled in. An existing
+        // email is never overwritten: one person, one email.
+        const current = await tx.client.findUnique({
+          where: { id: linkClientId },
+          select: { email: true },
+        });
+        if (!current?.email) {
+          const taken = await tx.client.findFirst({
+            where: { email: invite.email, NOT: { id: linkClientId } },
+            select: { id: true },
+          });
+          if (!taken) {
+            await tx.client.update({
+              where: { id: linkClientId },
+              data: { email: invite.email },
+            });
+          }
+        }
+        await tx.clientLenderLink.upsert({
+          where: {
+            clientId_tenantId: {
+              clientId: linkClientId,
+              tenantId: invite.tenantId,
+            },
+          },
+          create: { clientId: linkClientId, tenantId: invite.tenantId },
+          update: {},
+        });
+        await tx.invite.update({
+          where: { id: invite.id },
+          data: {
+            status: 'completed',
+            completedAt: new Date(),
+          },
+        });
+      });
+
+      await this.audit.record({
+        actorId: owner.id,
+        action: 'invite.complete_existing_client',
+        description: 'Existing client accepted invite and was linked to a new lender',
+        entity: 'Invite',
+        entityId: invite.id,
+        tenantId: invite.tenantId,
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      return { clientId: invite.clientId, linkedExisting: true };
+    }
 
     // ── Dedupe path: same person, second lender → link + complete only ──
     // The client keeps their existing login; no second account is created.
     if (phoneTaken) {
       if (!phoneTaken.clientId) {
+        throw new ConflictException('Phone already registered. Finish your profile in the app');
+      }
+      // Linking an EXISTING borrower to another lender is an account change,
+      // so knowing the invite code is not enough: the caller must prove they
+      // own the account by entering its password. Without this, anyone holding
+      // a forwarded invite could attach a stranger's profile (and PII) to a
+      // lender of their choosing.
+      if (!(await this.passwords.verify(phoneTaken.passwordHash, dto.password))) {
         throw new ConflictException(
-          'Phone already registered — finish your profile in the app',
+          'This phone already has a Kumvwa account. Sign in with its password to link it to this lender.',
         );
       }
-      await this.prisma.$transaction([
-        this.prisma.clientLenderLink.upsert({
+      await this.prisma.$transaction(async (tx) => {
+        const linkClientId = phoneTaken.clientId!;
+        // Legacy invites carry no clientId; fill a missing email from the
+        // invite here too, once, before linking.
+        const current = await tx.client.findUnique({
+          where: { id: linkClientId },
+          select: { email: true },
+        });
+        if (!current?.email) {
+          const taken = await tx.client.findFirst({
+            where: { email: invite.email, NOT: { id: linkClientId } },
+            select: { id: true },
+          });
+          if (!taken) {
+            await tx.client.update({
+              where: { id: linkClientId },
+              data: { email: invite.email },
+            });
+          }
+        }
+        await tx.clientLenderLink.upsert({
           where: {
             clientId_tenantId: {
-              clientId: phoneTaken.clientId,
+              clientId: linkClientId,
               tenantId: invite.tenantId,
             },
           },
-          create: {
-            clientId: phoneTaken.clientId,
-            tenantId: invite.tenantId,
-          },
+          create: { clientId: linkClientId, tenantId: invite.tenantId },
           update: {},
-        }),
-        this.prisma.invite.update({
+        });
+        await tx.invite.update({
           where: { id: invite.id },
           data: {
             status: 'completed',
-            clientId: phoneTaken.clientId,
+            clientId: linkClientId,
             completedAt: new Date(),
           },
-        }),
-      ]);
+        });
+      });
 
       await this.audit.record({
         actorId: phoneTaken.id,
@@ -263,6 +537,19 @@ export class InvitesService {
       return { clientId: phoneTaken.clientId, linkedExisting: true };
     }
 
+    // The invite carries the address the lender typed, so the new client is
+    // created with it. If another account took it in the meantime, stop
+    // rather than fail on the unique index mid-transaction.
+    const emailInUse = await this.prisma.client.findFirst({
+      where: { email: invite.email },
+      select: { id: true },
+    });
+    if (emailInUse) {
+      throw new ConflictException(
+        'This invite is for an existing Kumvwa account. Sign in with that account to accept it.',
+      );
+    }
+
     const [firstName, ...rest] = dto.fullName.trim().split(/\s+/);
     const lastName = rest.join(' ');
     const passwordHash = await this.passwords.hash(dto.password);
@@ -274,6 +561,9 @@ export class InvitesService {
           firstName: firstName ?? invite.clientName,
           lastName: lastName || invite.clientName,
           phone: invite.phone,
+          // Prefills the stepper: the client never retypes what the invite
+          // already knows.
+          email: invite.email,
         },
       });
 
@@ -331,7 +621,7 @@ export class InvitesService {
       throw new BadRequestException('Only pending invites can be resent');
     }
     if (invite.expiresAt < new Date()) {
-      throw new BadRequestException('Invite has expired — create a new one');
+      throw new BadRequestException('Invite has expired: create a new one');
     }
 
     // We never store the raw code — look it up via the stored hash by
@@ -347,30 +637,32 @@ export class InvitesService {
       where: { id: tenantId },
       select: { name: true },
     });
-    const subject = `Your invite code — ${tenant?.name ?? 'Kumvwa Finance'}`;
-    const body = [
-      `Hi ${invite.clientName},`,
-      '',
-      `Here is your updated invite code for ${tenant?.name ?? 'Kumvwa Finance'}:`,
-      '',
-      `Invite code: ${code}`,
-      `Or tap on your phone: kumvwa:///invite/${code}`,
-      '',
-      `This invite expires on ${invite.expiresAt.toDateString()}.`,
-    ].join('\n');
-
-    // We don't store the email on the invite row, so we look it up from the
-    // EmailOutbox (the original invite email is always the first one).
-    const original = await this.prisma.emailOutbox.findFirst({
-      where: { purpose: 'invite', body: { contains: invite.phone } },
-      orderBy: { createdAt: 'asc' },
-      select: { to: true },
+    const existingAccount = !!invite.clientId;
+    const qr = existingAccount
+      ? undefined
+      : await qrDataUrl(this.env.PLAY_STORE_URL);
+    const mail = inviteResendEmail({
+      clientName: invite.clientName,
+      lenderName: tenant?.name ?? 'Kumvwa Finance',
+      code,
+      expiresAt: invite.expiresAt,
+      qrDataUrl: qr,
+      existingAccount,
     });
-    const to = original?.to;
-    if (to) {
-      await this.prisma.emailOutbox.create({ data: { to, subject, body, purpose: 'invite' } });
-      await this.email.send(to, subject, body);
+
+    // The delivery address is the one captured when THIS invite was created.
+    // Searching the outbox by phone could return another lender's invite and
+    // send them a code and a borrower's name.
+    const to = invite.email;
+    if (!to) {
+      throw new BadRequestException(
+        'This invite has no email address on file: create a new invite instead',
+      );
     }
+    await this.prisma.emailOutbox.create({
+      data: { to, subject: mail.subject, body: mail.text, purpose: 'invite' },
+    });
+    this.email.sendInBackground(to, mail);
 
     await this.audit.record({
       actorId,

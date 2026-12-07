@@ -8,8 +8,14 @@ enum AppButtonTone {
   /// The brand dome gradient. One primary action per screen.
   primary,
 
-  /// Money leaving the user's account — pay, apply, send.
+  /// Money leaving the user's account, pay, apply, send.
   green,
+
+  /// Gold action for the lender workspace.
+  gold,
+
+  /// Gold outlined action for the lender workspace.
+  goldOutline,
 
   /// No fill. A secondary path that must not compete with the primary.
   ghost,
@@ -127,7 +133,7 @@ class _AppButtonState extends State<AppButton> {
 
   BoxDecoration _decoration(_Tone tone) => switch (widget.tone) {
     AppButtonTone.primary => BoxDecoration(
-      gradient: AppGradients.dome,
+      gradient: AppGradients.cta,
       borderRadius: BorderRadius.circular(AppRadii.button),
       boxShadow: AppShadows.shButton,
     ),
@@ -135,6 +141,16 @@ class _AppButtonState extends State<AppButton> {
       gradient: AppGradients.green,
       borderRadius: BorderRadius.circular(AppRadii.button),
       boxShadow: AppShadows.shButtonGreen,
+    ),
+    AppButtonTone.gold => BoxDecoration(
+      color: AppColors.goldAccent,
+      borderRadius: BorderRadius.circular(AppRadii.button),
+      boxShadow: AppShadows.shButton,
+    ),
+    AppButtonTone.goldOutline => BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(AppRadii.button),
+      border: Border.all(color: AppColors.goldAccent, width: 1.5),
     ),
     AppButtonTone.ghost => const BoxDecoration(color: Colors.transparent),
     AppButtonTone.outline => BoxDecoration(
@@ -147,6 +163,8 @@ class _AppButtonState extends State<AppButton> {
   _Tone _toneOf(AppButtonTone tone, bool enabled) => switch (tone) {
     AppButtonTone.primary => _Tone(enabled ? Colors.white : AppColors.muted),
     AppButtonTone.green => const _Tone(Colors.white),
+    AppButtonTone.gold => const _Tone(AppColors.navy),
+    AppButtonTone.goldOutline => const _Tone(AppColors.goldInk),
     AppButtonTone.ghost => _Tone(enabled ? AppColors.blue600 : AppColors.muted),
     AppButtonTone.outline => _Tone(
       enabled ? AppColors.blue600 : AppColors.muted,

@@ -5,11 +5,7 @@ import path from 'node:path';
 import type { Readable } from 'node:stream';
 
 import type { Env } from '../../../config/env';
-import type {
-  StorageDriver,
-  StorageSelfTest,
-  StoredObject,
-} from './storage.interface';
+import type { StorageDriver, StorageSelfTest, StoredObject } from './storage.interface';
 
 export const PRESIGN_TTL_SEC = 900;
 
@@ -53,9 +49,7 @@ export class LocalStorageDriver implements StorageDriver {
     if (result.ok) {
       this.logger.log(`Storage self-test passed (${result.detail})`);
     } else {
-      this.logger.error(
-        `Storage self-test FAILED (${result.detail}). Every upload will fail.`,
-      );
+      this.logger.error(`Storage self-test FAILED (${result.detail}). Every upload will fail.`);
     }
   }
 
@@ -117,9 +111,7 @@ export class LocalStorageDriver implements StorageDriver {
       expires: String(expires),
       sig,
     });
-    return Promise.resolve(
-      `${this.apiPublicUrl}/files/local-storage/upload?${params.toString()}`,
-    );
+    return Promise.resolve(`${this.apiPublicUrl}/files/local-storage/upload?${params.toString()}`);
   }
 
   presignGet(key: string, mime = ''): Promise<string> {
@@ -145,6 +137,21 @@ export class LocalStorageDriver implements StorageDriver {
       return { size: stat.size, etag };
     } catch {
       return null;
+    }
+  }
+
+  async readPrefix(key: string, bytes: number): Promise<Buffer | null> {
+    const fullPath = this.resolvePath(key);
+    let handle: fs.promises.FileHandle | undefined;
+    try {
+      handle = await fs.promises.open(fullPath, 'r');
+      const buffer = Buffer.alloc(bytes);
+      const { bytesRead } = await handle.read(buffer, 0, bytes, 0);
+      return buffer.subarray(0, bytesRead);
+    } catch {
+      return null;
+    } finally {
+      await handle?.close();
     }
   }
 
@@ -196,9 +203,7 @@ export class LocalStorageDriver implements StorageDriver {
     return { size, etag: hash.digest('hex') };
   }
 
-  async getStream(
-    key: string,
-  ): Promise<{ stream: fs.ReadStream; size: number } | null> {
+  async getStream(key: string): Promise<{ stream: fs.ReadStream; size: number } | null> {
     const fullPath = this.resolvePath(key);
     try {
       const stat = await fs.promises.stat(fullPath);

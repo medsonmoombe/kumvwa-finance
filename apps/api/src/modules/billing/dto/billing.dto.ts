@@ -1,4 +1,3 @@
-import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsIn,
@@ -32,16 +31,22 @@ export class CreatePlanDto {
   @MaxLength(60)
   name!: string;
 
-  /** Free floor: clients included before extra slots are needed. */
+  /** Free trial: clients included once before a pass is needed. */
   @IsInt()
   @Min(0)
   @Max(100_000)
   includedClients!: number;
 
-  /** Monthly price of ONE extra client slot, in ngwee (K100 = 10000). */
+  /** Monthly price of the unlimited-client pass, in ngwee (K100 = 10000). */
   @IsInt()
   @Min(0)
   pricePerExtraClientMinor!: number;
+
+  /** Flat monthly platform fee for the plan, in ngwee. 0 = none. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  basePriceMinor?: number;
 
   @IsOptional()
   @IsBoolean()
@@ -71,6 +76,11 @@ export class UpdatePlanDto {
   pricePerExtraClientMinor?: number;
 
   @IsOptional()
+  @IsInt()
+  @Min(0)
+  basePriceMinor?: number;
+
+  @IsOptional()
   @IsBoolean()
   active?: boolean;
 
@@ -80,8 +90,24 @@ export class UpdatePlanDto {
 }
 
 /**
+ * Issue one monthly invoice by hand — a backfill for a month the worker had
+ * no base fee for, or a corrected period. `periodStart` accepts `YYYY-MM`
+ * (or a full date, normalised to the first of that month).
+ */
+export class IssueInvoiceDto {
+  @IsString()
+  @MaxLength(40)
+  tenantId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  periodStart?: string;
+}
+
+/**
  * Platform-admin override for one lender: switch plan, customise the free
- * floor and/or the per-slot price (promotions), or suspend/reactivate.
+ * trial size and/or the pass price (promotions), or suspend/reactivate.
  * `null` clears an override (e.g. promoting a lender back to the plan default).
  */
 export class SetSubscriptionDto {
@@ -115,12 +141,4 @@ export class SetSubscriptionDto {
   @IsString()
   @MaxLength(200)
   note?: string;
-}
-
-export class QuoteSlotsDto {
-  @IsInt()
-  @Min(1)
-  @Max(10_000)
-  @Type(() => Number)
-  count!: number;
 }

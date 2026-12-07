@@ -3,7 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 /// The flat illustration set, lifted 1:1 from the design mockup's SVG symbols.
 ///
-/// These are decorative only — none of them carry text, and every screen that
+/// These are decorative only, none of them carry text, and every screen that
 /// uses one supplies a semantic label of its own alongside it.
 enum IllustrationAsset {
   /// The mascot. A person's torso, arms up, head and face — used on the splash
@@ -16,7 +16,21 @@ enum IllustrationAsset {
 
   /// The composed splash scene — the institution on a blue disc inside a dashed
   /// orbit, with the confetti the mockup scatters around it.
-  splashScene('assets/illustrations/splash_scene.svg');
+  splashScene('assets/illustrations/splash_scene.svg'),
+
+  /// A loan application form with a highlighted approval mark.
+  application('assets/illustrations/application.svg'),
+
+  /// A borrower — head and shoulders in brand blue.
+  ///
+  /// Purpose-built for a tinted 48dp tile: the mockup's [mascot] is a full
+  /// figure with its own skin tones and white highlights, which turns to
+  /// mush below 40dp and loses its white bits on a pale fill.
+  roleBorrower('assets/illustrations/role_borrower.svg'),
+
+  /// A lender, pediment, columns and base in brand green. The [bank] artwork
+  /// is drawn in white for a dark surface and disappears on a tinted tile.
+  roleLender('assets/illustrations/role_lender.svg');
 
   const IllustrationAsset(this.path);
 
@@ -27,6 +41,9 @@ enum IllustrationAsset {
     IllustrationAsset.mascot => 200 / 240,
     IllustrationAsset.bank => 200 / 170,
     IllustrationAsset.splashScene => 360 / 250,
+    IllustrationAsset.application => 80 / 72,
+    IllustrationAsset.roleBorrower => 1,
+    IllustrationAsset.roleLender => 1,
   };
 }
 
@@ -49,7 +66,7 @@ class Illustration extends StatelessWidget {
   final double? width;
   final double? height;
 
-  /// Square bounding box. Ignores the asset's aspect ratio — use for avatars
+  /// Square bounding box. Ignores the asset's aspect ratio, use for avatars
   /// and circular frames, where the caller wants a box, not a proportion.
   final double? size;
 

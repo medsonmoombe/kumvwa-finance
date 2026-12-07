@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-  OnModuleInit,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 
 import { PrismaService } from '../../infra/prisma.module';
 import { AuditService } from '../audit/audit.service';
@@ -29,7 +24,7 @@ export class TermsService implements OnModuleInit {
   ) {}
 
   /**
-   * Idempotent bootstrap — v1 of each document exists before any registration.
+   * Idempotent bootstrap, v1 of each document exists before any registration.
    *
    * A database is only ever missing one of these if it was created before the
    * document existed, so an existing version 1 is never overwritten: that would
@@ -47,6 +42,23 @@ export class TermsService implements OnModuleInit {
           where: { kind_version: { kind, version: 1 } },
           create: { kind, version: 1, body: DEFAULT_LEGAL_DOCUMENTS[kind] },
           update: {},
+        }),
+      ),
+    );
+
+    // Heading-only correction: earlier versions prefixed the body with
+    // "KUMVWA FINANCE, ". The dash is presentation, not a term, so it is
+    // normalised in place rather than published as a new version (which would
+    // force every borrower to re-accept for a punctuation change).
+    const dashed = await this.prisma.platformTerms.findMany({
+      where: { body: { startsWith: 'KUMVWA FINANCE — ' } },
+      select: { id: true, body: true },
+    });
+    await Promise.all(
+      dashed.map((row) =>
+        this.prisma.platformTerms.update({
+          where: { id: row.id },
+          data: { body: row.body.replace('KUMVWA FINANCE — ', 'KUMVWA FINANCE ') },
         }),
       ),
     );
@@ -88,11 +100,7 @@ export class TermsService implements OnModuleInit {
    * reference the version a user agreed to; mutating a published body would
    * make the recorded acceptance a lie.
    */
-  async publishPlatformDocument(
-    actorId: string,
-    kind: LegalDocumentKind,
-    body: string,
-  ) {
+  async publishPlatformDocument(actorId: string, kind: LegalDocumentKind, body: string) {
     const latest = await this.platformLatest(kind);
     const created = await this.prisma.platformTerms.create({
       data: { kind, version: (latest?.version ?? 0) + 1, body: body.trim() },
@@ -107,7 +115,7 @@ export class TermsService implements OnModuleInit {
     return { kind, version: created.version };
   }
 
-  /** Publishes a NEW version (never edits history — acceptances reference versions). */
+  /** Publishes a NEW version (never edits history, acceptances reference versions). */
   async publishTenant(tenantId: string, actorId: string, body: string) {
     const latest = await this.tenantLatest(tenantId);
     const created = await this.prisma.tenantTerms.create({
@@ -134,6 +142,21 @@ export class TermsService implements OnModuleInit {
     if (params.scope === 'tenant') {
       if (!params.tenantId) {
         throw new BadRequestException('tenantId is required for tenant terms');
+      }
+      // A borrower may only accept terms for a lender they are actually linked
+      // to. Without this check a client could forge an acceptance for any
+      // tenantId, which taints the consent record the platform relies on.
+      if (params.clientId) {
+        const link = await this.prisma.clientLenderLink.findUnique({
+          where: {
+            clientId_tenantId: {
+              clientId: params.clientId,
+              tenantId: params.tenantId,
+            },
+          },
+          select: { id: true },
+        });
+        if (!link) throw new NotFoundException('Terms not found');
       }
       const t = await this.tenantLatest(params.tenantId);
       if (!t) {

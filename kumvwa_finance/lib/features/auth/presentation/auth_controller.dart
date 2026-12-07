@@ -1,7 +1,8 @@
-import 'package:flutter/foundation.dart';
+import 'package:kumvwa_finance/core/util/app_log.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:kumvwa_finance/core/network/api_client.dart';
+import 'package:kumvwa_finance/core/storage/last_route_store.dart';
 import 'package:kumvwa_finance/core/network/api_exception.dart';
 import 'package:kumvwa_finance/features/auth/data/auth_repository.dart';
 import 'package:kumvwa_finance/features/auth/domain/user_session.dart';
@@ -9,7 +10,7 @@ import 'package:kumvwa_finance/features/auth/domain/user_session.dart';
 enum AuthStatus { restoring, unauthenticated, authenticated }
 
 /// How long the splash stays visible, even when session restore is
-/// instantaneous. The splash is the brand's first impression — without this
+/// instantaneous. The splash is the brand's first impression, without this
 /// floor it flashes past in a few milliseconds and the wordmark is never
 /// actually seen. Tests override this to [Duration.zero].
 final splashHoldDurationProvider = Provider<Duration>(
@@ -79,7 +80,7 @@ class AuthController extends Notifier<AuthState> {
     final shown = Stopwatch()..start();
     try {
       // Fail open: a hung or broken secure store must never trap the
-      // user on the splash screen — worst case we land on Login.
+      // user on the splash screen, worst case we land on Login.
       final session = await ref
           .read(authRepositoryProvider)
           .restoreSession()
@@ -95,7 +96,7 @@ class AuthController extends Notifier<AuthState> {
           ? const AuthState.unauthenticated()
           : AuthState.authenticated(session);
     } catch (e) {
-      debugPrint('Session restore failed, continuing as logged out: $e');
+      debugLog('Session restore failed, continuing as logged out', e);
       state = const AuthState.unauthenticated();
     }
   }
@@ -114,7 +115,7 @@ class AuthController extends Notifier<AuthState> {
     } catch (e, s) {
       // Keep the toast generic, but log the actual fault so a failing attempt
       // is diagnosable from the run console instead of guessing from the UI.
-      debugPrint('Login failed (unhandled): $e\n$s');
+      debugLog('Login failed (unhandled)', e, s);
       state = state.copyWith(
         isSubmitting: false,
         errorMessage: 'Something went wrong. Please try again.',
@@ -125,16 +126,23 @@ class AuthController extends Notifier<AuthState> {
   Future<LenderSignInResult?> loginLender(String email, String password) async {
     state = state.copyWith(isSubmitting: true, clearError: true);
     try {
-      final result = await ref.read(authRepositoryProvider).loginLender(email: email, password: password);
-      if (result.session != null) state = AuthState.authenticated(result.session);
-      else state = state.copyWith(isSubmitting: false);
+      final result = await ref
+          .read(authRepositoryProvider)
+          .loginLender(email: email, password: password);
+      if (result.session != null)
+        state = AuthState.authenticated(result.session);
+      else
+        state = state.copyWith(isSubmitting: false);
       return result;
     } on AuthException catch (e) {
       state = state.copyWith(isSubmitting: false, errorMessage: e.message);
     } on ApiException catch (e) {
       state = state.copyWith(isSubmitting: false, errorMessage: e.message);
     } catch (_) {
-      state = state.copyWith(isSubmitting: false, errorMessage: 'Something went wrong. Please try again.');
+      state = state.copyWith(
+        isSubmitting: false,
+        errorMessage: 'Something went wrong. Please try again.',
+      );
     }
     return null;
   }
@@ -142,33 +150,55 @@ class AuthController extends Notifier<AuthState> {
   Future<void> verifyLenderOtp(String preToken, String code) async {
     state = state.copyWith(isSubmitting: true, clearError: true);
     try {
-      final session = await ref.read(authRepositoryProvider).verifyLenderOtp(preToken: preToken, code: code);
+      final session = await ref
+          .read(authRepositoryProvider)
+          .verifyLenderOtp(preToken: preToken, code: code);
       state = AuthState.authenticated(session);
     } on AuthException catch (e) {
       state = state.copyWith(isSubmitting: false, errorMessage: e.message);
     } on ApiException catch (e) {
       state = state.copyWith(isSubmitting: false, errorMessage: e.message);
     } catch (_) {
-      state = state.copyWith(isSubmitting: false, errorMessage: 'Something went wrong. Please try again.');
+      state = state.copyWith(
+        isSubmitting: false,
+        errorMessage: 'Something went wrong. Please try again.',
+      );
     }
   }
 
   Future<void> redeemLenderAccessCode(String code) async {
     state = state.copyWith(isSubmitting: true, clearError: true);
     try {
-      final session = await ref.read(authRepositoryProvider).redeemLenderAccessCode(code);
+      final session = await ref
+          .read(authRepositoryProvider)
+          .redeemLenderAccessCode(code);
       state = AuthState.authenticated(session);
     } on AuthException catch (e) {
       state = state.copyWith(isSubmitting: false, errorMessage: e.message);
     } on ApiException catch (e) {
       state = state.copyWith(isSubmitting: false, errorMessage: e.message);
     } catch (_) {
-      state = state.copyWith(isSubmitting: false, errorMessage: 'Something went wrong. Please try again.');
+      state = state.copyWith(
+        isSubmitting: false,
+        errorMessage: 'Something went wrong. Please try again.',
+      );
+    }
+  }
+
+  /// Drops a stale sign-in error, e.g. when the user switches between the
+  /// borrower and lender forms. Without it a failure from one form would
+  /// follow them into the other and read as a failure of that one.
+  void clearError() {
+    if (state.errorMessage != null) {
+      state = state.copyWith(clearError: true);
     }
   }
 
   Future<void> logout() async {
     await ref.read(authRepositoryProvider).logout();
+    // Forget the last screen: resuming a signed-out user into the screen they
+    // were on is exactly the leak this store must not create.
+    await ref.read(lastRouteStoreProvider).clear();
     state = const AuthState.unauthenticated();
   }
 

@@ -9,11 +9,7 @@ import 'package:kumvwa_finance/core/theme/app_colors.dart';
 /// The child MUST have [AlwaysScrollableScrollPhysics] (or equivalent) so
 /// the pull gesture registers even when the list is shorter than the screen.
 class AppRefresh extends StatelessWidget {
-  const AppRefresh({
-    super.key,
-    required this.onRefresh,
-    required this.child,
-  });
+  const AppRefresh({super.key, required this.onRefresh, required this.child});
 
   final Future<void> Function() onRefresh;
   final Widget child;

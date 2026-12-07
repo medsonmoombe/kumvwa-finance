@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'package:kumvwa_finance/core/router/app_router.dart';
 import 'package:kumvwa_finance/core/theme/app_theme.dart';
@@ -31,9 +30,7 @@ class _LenderAuthRepository implements AuthRepository {
 }
 
 void main() {
-  setUpAll(() {
-    GoogleFonts.config.allowRuntimeFetching = false;
-  });
+  setUpAll(() {});
 
   // Regression guard: the Add-client icon on the clients screen pushes
   // `/lender/clients/new`. That path sits under the parameterised `:id`
@@ -46,7 +43,9 @@ void main() {
         // Skip the brand hold so restore resolves promptly.
         splashHoldDurationProvider.overrideWithValue(Duration.zero),
         // The gate is borrower-only; keep it pending so no network is hit.
-        clientGateProvider.overrideWith((ref) => Completer<ClientGateState>().future),
+        clientGateProvider.overrideWith(
+          (ref) => Completer<ClientGateState>().future,
+        ),
       ],
     );
     addTearDown(container.dispose);

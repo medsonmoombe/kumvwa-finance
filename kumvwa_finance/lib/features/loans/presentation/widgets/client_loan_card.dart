@@ -70,7 +70,7 @@ class ClientLoanCard extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: 5),
-                  // "Why do I owe 569 when I borrowed 455?" — answered here
+                  // "Why do I owe 569 when I borrowed 455?", answered here
                   // rather than left to be worked out.
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.baseline,

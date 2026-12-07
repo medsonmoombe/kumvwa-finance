@@ -42,9 +42,7 @@ export function filesMock() {
   return {
     presignGet: jest
       .fn()
-      .mockImplementation((key: string) =>
-        Promise.resolve(`https://storage.test/${key}`),
-      ),
+      .mockImplementation((key: string) => Promise.resolve(`https://storage.test/${key}`)),
     // Storage re-check on submit — the happy path is "the object is there".
     assertObjectPresent: jest.fn().mockResolvedValue(undefined),
   };
@@ -79,10 +77,7 @@ export function callArg<T = unknown>(
 }
 
 /** The `data` payload of a Prisma-style write call, e.g. `update({ data })`. */
-export function callData(
-  m: CallCapturingMock,
-  callIndex = 0,
-): Record<string, unknown> {
+export function callData(m: CallCapturingMock, callIndex = 0): Record<string, unknown> {
   const body = callArg<{ data?: Record<string, unknown> }>(m, callIndex, 0);
   return body?.data ?? {};
 }

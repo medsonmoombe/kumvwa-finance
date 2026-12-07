@@ -1,14 +1,15 @@
 import { Module } from '@nestjs/common';
 
 import { AuditModule } from '../audit/audit.module';
+import { AuditTrailModule } from '../audit-trail/audit-trail.module';
 import { NotificationsModule } from '../notifications/notifications.module';
-import { LoanPaymentsController, LoansController } from './loans.controller';
+import { LoansController } from './loans.controller';
 import { LoansService } from './loans.service';
 import { MyLoansController } from './my-loans.controller';
 
 @Module({
-  imports: [AuditModule, NotificationsModule],
-  controllers: [LoansController, MyLoansController, LoanPaymentsController],
+  imports: [AuditModule, AuditTrailModule, NotificationsModule],
+  controllers: [LoansController, MyLoansController],
   providers: [LoansService],
   exports: [LoansService],
 })

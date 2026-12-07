@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:kumvwa_finance/core/widgets/image_decode.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:kumvwa_finance/core/theme/app_fonts.dart';
 import 'package:intl/intl.dart';
 
 import 'package:kumvwa_finance/core/domain/loan_status.dart';
@@ -13,10 +14,12 @@ import 'package:kumvwa_finance/core/theme/app_effects.dart';
 import 'package:kumvwa_finance/core/theme/app_text.dart';
 import 'package:kumvwa_finance/core/utils/format.dart';
 import 'package:kumvwa_finance/core/widgets/skeleton.dart';
-import 'package:kumvwa_finance/core/widgets/app_loader.dart';
 import 'package:kumvwa_finance/features/auth/domain/user_session.dart';
 import 'package:kumvwa_finance/features/auth/presentation/auth_controller.dart';
 import 'package:kumvwa_finance/features/auth/presentation/client_gate.dart';
+import 'package:kumvwa_finance/features/clients/data/clients_repository.dart';
+import 'package:kumvwa_finance/features/clients/data/selected_lender_store.dart';
+import 'package:kumvwa_finance/features/clients/presentation/widgets/lender_standing_section.dart';
 import 'package:kumvwa_finance/features/loans/data/loan_requests_repository.dart';
 import 'package:kumvwa_finance/features/loans/data/loans_repository.dart';
 import 'package:kumvwa_finance/features/loans/domain/loan.dart';
@@ -24,9 +27,7 @@ import 'package:kumvwa_finance/features/loans/domain/loan_request.dart';
 import 'package:kumvwa_finance/features/loans/presentation/widgets/pay_sheet.dart';
 import 'package:kumvwa_finance/features/notifications/data/notifications_repository.dart';
 import 'package:kumvwa_finance/features/notifications/domain/app_notification.dart';
-import 'package:kumvwa_finance/features/auth/presentation/lender_branding.dart';
 import 'package:kumvwa_finance/features/onboarding/domain/registration_gate.dart';
-import 'package:kumvwa_finance/features/onboarding/presentation/screens/profile_stepper_screen.dart';
 import 'package:kumvwa_finance/features/onboarding/presentation/screens/tenant_terms_sheet.dart';
 
 /// Post-login orchestrator: the profile stepper renders INSTEAD of the home
@@ -62,13 +63,9 @@ class ClientHomeScreen extends ConsumerWidget {
           onRetry: () => ref.invalidate(clientGateProvider),
         ),
         data: (g) {
-          // A missing required registration field binds the borrower to the
-          // stepper — unless a loan still awaits repayment, in which case they
-          // are let in to settle it first (queued as a card) and bound the
-          // moment the balance clears.
-          if (g.registration.bindsToStepper) {
-            return const ProfileStepperScreen();
-          }
+          // No forced stepper: the borrower joins with basic details and each
+          // lender asks for whatever else it needs when they apply. The
+          // dashboard stays useful in the meantime.
           if (!g.termsAccepted) return _PlatformTermsGate(gate: g);
           return _HomeBody(gate: g);
         },
@@ -84,216 +81,205 @@ class _HomeScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.card,
-      body: SafeArea(child: body),
-    );
+    return Scaffold(backgroundColor: AppColors.card, body: body);
   }
 }
 
-/// Domed gradient header matching HTML .dome — contains the appbar row
-/// (.appbar) and the hero balance block (.hero).
-class _HomeDome extends ConsumerWidget {
-  const _HomeDome({required this.session});
+class _HomeHero extends ConsumerWidget {
+  const _HomeHero({required this.session});
 
   final UserSession session;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final unread = ref
+    final topPad = MediaQuery.of(context).padding.top;
+    final heroHeight = MediaQuery.sizeOf(context).height * 0.40;
+    final unread =
+        ref
             .watch(notificationsProvider(session.role))
             .valueOrNull
             ?.where((n) => !n.read)
             .length ??
         0;
 
-    return DecoratedBox(
-      decoration: const BoxDecoration(gradient: AppGradients.dome),
-      child: Stack(
-        children: [
-                Positioned(
-                  right: -60,
-                  top: -90,
-                  child: Container(
-                    width: 190,
-                    height: 190,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white.withValues(alpha: 0.09),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  left: -44,
-                  bottom: -30,
-                  child: Container(
-                    width: 130,
-                    height: 130,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white.withValues(alpha: 0.07),
-                    ),
-                  ),
-                ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 34,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(12),
+    return ClipRRect(
+      borderRadius: const BorderRadius.only(
+        bottomLeft: Radius.circular(36),
+        bottomRight: Radius.circular(36),
+      ),
+      child: Container(
+        width: double.infinity,
+        height: heroHeight,
+        decoration: const BoxDecoration(gradient: AppGradients.navy),
+        child: Stack(
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(18, topPad + 14, 18, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // ── App bar row ──
+                  Row(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.grid_view_rounded,
+                          size: 17,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _greeting().toUpperCase(),
+                              style: AppText.eyebrow.copyWith(
+                                color: AppColors.goldAccent,
+                              ),
                             ),
-                            child: const Icon(
-                              Icons.grid_view_rounded,
-                              size: 17,
-                              color: Colors.white,
+                            Text(
+                              session.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppFonts.poppins(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 11),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _greeting().toUpperCase(),
-                                  style: const TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 0.6,
-                                    color: Color(0xA8FFFFFF),
-                                  ),
+                          ],
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => context.go('/c/profile'),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white.withOpacity(0.18),
+                                border: Border.all(
+                                  color: Colors.white.withOpacity(0.4),
+                                  width: 1.5,
                                 ),
-                                Text(
-                                  session.displayName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          GestureDetector(
-                            onTap: () => context.go('/c/profile'),
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                Container(
-                                  width: 38,
-                                  height: 38,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: Colors.white.withValues(alpha: 0.18),
-                                    border: Border.all(
-                                      color: Colors.white.withValues(alpha: 0.4),
-                                      width: 1.5,
-                                    ),
-                                  ),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: session.profileImageUrl != null
-                                      ? Image.network(
-                                          session.profileImageUrl!,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, _, _) {
-                                            // Presigned URLs expire; re-mint
-                                            // rather than sit on a letter.
-                                            ref
-                                                .read(
-                                                  authControllerProvider
-                                                      .notifier,
-                                                )
-                                                .refreshProfileImage();
-                                            return Center(
-                                              child: Text(
-                                                Fmt.initials(
-                                                  session.displayName,
-                                                ),
-                                                style: GoogleFonts.poppins(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: Colors.white,
-                                                ),
-                                              ),
-                                            );
-                                          },
-                                        )
-                                      : Center(
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: session.profileImageUrl != null
+                                  ? Image.network(
+                                      session.profileImageUrl!,
+                                      width: 38,
+                                      height: 38,
+                                      cacheWidth: decodeWidthFor(context, 38),
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) {
+                                        ref
+                                            .read(
+                                              authControllerProvider.notifier,
+                                            )
+                                            .refreshProfileImage();
+                                        return Center(
                                           child: Text(
                                             Fmt.initials(session.displayName),
-                                            style: GoogleFonts.poppins(
+                                            style: AppFonts.poppins(
                                               fontSize: 12,
                                               fontWeight: FontWeight.w700,
                                               color: Colors.white,
                                             ),
                                           ),
-                                        ),
-                                ),
-                                if (unread > 0)
-                                  Positioned(
-                                    right: -1,
-                                    bottom: -1,
-                                    child: GestureDetector(
-                                      onTap: () => context.go('/c/alerts'),
-                                      child: Container(
-                                        width: 14,
-                                        height: 14,
-                                        alignment: Alignment.center,
-                                        decoration: BoxDecoration(
-                                          color: AppColors.red,
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: Colors.white,
-                                            width: 1.5,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          unread > 9 ? '9+' : '$unread',
-                                          style: const TextStyle(
-                                            fontSize: 7,
-                                            fontWeight: FontWeight.w800,
-                                            color: Colors.white,
-                                          ),
+                                        );
+                                      },
+                                    )
+                                  : Center(
+                                      child: Text(
+                                        Fmt.initials(session.displayName),
+                                        style: AppFonts.poppins(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.white,
                                         ),
                                       ),
                                     ),
-                                  )
-                                else
-                                  Positioned(
-                                    right: -1,
-                                    bottom: -1,
-                                    child: Container(
-                                      width: 11,
-                                      height: 11,
-                                      decoration: BoxDecoration(
-                                        color: AppColors.green500,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: Colors.white,
-                                          width: 2,
-                                        ),
+                            ),
+                            if (unread > 0)
+                              Positioned(
+                                right: -1,
+                                bottom: -1,
+                                child: GestureDetector(
+                                  onTap: () => context.go('/c/alerts'),
+                                  child: Container(
+                                    width: 14,
+                                    height: 14,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.red,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Colors.white,
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      unread > 9 ? '9+' : '$unread',
+                                      style: const TextStyle(
+                                        fontSize: 7,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
                                       ),
                                     ),
                                   ),
-                              ],
-                            ),
-                          ),
-                        ],
+                                ),
+                              )
+                            else
+                              Positioned(
+                                right: -1,
+                                bottom: -1,
+                                child: Container(
+                                  width: 11,
+                                  height: 11,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.green500,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: 10),
-                      const _HeroSection(),
-              ],
+                    ],
+                  ),
+                  const Spacer(),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Your loans, repayments and next steps in one place.',
+                      style: AppText.paragraph.copyWith(
+                        color: AppColors.onGradientSub,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                  const _HeroSection(),
+                  const SizedBox(height: 8),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -354,7 +340,7 @@ class _PlatformTermsGateState extends ConsumerState<_PlatformTermsGate> {
               const Icon(
                 Icons.description_outlined,
                 size: 48,
-                color: AppColors.blue600,
+                color: AppColors.blue500,
               ),
               const SizedBox(height: 16),
               Text(
@@ -407,7 +393,8 @@ class _PlatformTermsGateState extends ConsumerState<_PlatformTermsGate> {
               FilledButton(
                 onPressed: _busy ? null : _accept,
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.blue600,
+                  backgroundColor: AppColors.blue500,
+                  foregroundColor: Colors.white,
                   minimumSize: const Size.fromHeight(AppSizes.button),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(AppRadii.button),
@@ -448,16 +435,20 @@ class _HomeBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final loansAsync = ref.watch(clientLoansProvider);
-    final session = ref.watch(authControllerProvider).session;
-    final clientId = session?.userId ?? '';
 
     return loansAsync.when(
-      loading: () => const _RefreshGrid(child: _LoadingView()),
-      error: (e, _) => _RefreshGrid(
-        child: _ErrorRetry(
-          message: 'Could not load your loans',
-          detail: describeApiError(e),
-          onRetry: () => ref.invalidate(clientLoansProvider),
+      loading: () => const SafeArea(
+        top: false,
+        child: _RefreshGrid(child: _LoadingView()),
+      ),
+      error: (e, _) => SafeArea(
+        top: false,
+        child: _RefreshGrid(
+          child: _ErrorRetry(
+            message: 'Could not load your loans',
+            detail: describeApiError(e),
+            onRetry: () => ref.invalidate(clientLoansProvider),
+          ),
         ),
       ),
       data: (loans) => _Body(loans: loans, gate: gate),
@@ -484,13 +475,14 @@ class _Body extends ConsumerWidget {
         ref.invalidate(_homeLimitProvider);
         ref.invalidate(notificationsProvider(session.role));
         ref.invalidate(clientGateProvider);
+        ref.invalidate(borrowerStandingProvider);
       },
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.zero,
         children: [
-          // Dome scrolls with content
-          _HomeDome(session: session),
+          // Hero scrolls with content, outside SafeArea to bleed full-width
+          _HomeHero(session: session),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 90),
             child: Column(
@@ -501,11 +493,17 @@ class _Body extends ConsumerWidget {
                 if (gate?.registration.owesThenRegisters ?? false)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: _RegistrationPendingCard(decision: gate!.registration),
+                    child: _RegistrationPendingCard(
+                      decision: gate!.registration,
+                    ),
                   ),
                 const SizedBox(height: 12),
                 _ApplicationsStrip(clientId: clientId),
-                for (final l in gate?.lenders.where((l) => !l.termsAccepted) ?? const <LenderStatus>[])
+                const LenderStandingSection(),
+                const SizedBox(height: 6),
+                for (final l
+                    in gate?.lenders.where((l) => !l.termsAccepted) ??
+                        const <LenderStatus>[])
                   Padding(
                     padding: const EdgeInsets.only(bottom: 9),
                     child: _HomeCard(
@@ -518,9 +516,17 @@ class _Body extends ConsumerWidget {
                           color: const Color(0xFFFDF3E0),
                           borderRadius: BorderRadius.circular(11),
                         ),
-                        child: const Icon(Icons.description_outlined, size: 16, color: Color(0xFFB26A00)),
+                        child: const Icon(
+                          Icons.description_outlined,
+                          size: 16,
+                          color: Color(0xFFB26A00),
+                        ),
                       ),
-                      trailing: const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFFB26A00)),
+                      trailing: const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: Color(0xFFB26A00),
+                      ),
                       backgroundColor: const Color(0xFFFDF3E0),
                       onTap: () => showTenantTermsSheet(context, ref, l),
                     ),
@@ -541,10 +547,9 @@ class _Body extends ConsumerWidget {
   }
 }
 
-
 // ---------- state hero ----------
 
-/// Hero balance block inside the dome — matches HTML .hero.
+/// Hero balance block inside the dome, matches HTML .hero.
 /// Shows loan balance (if active loan) or available limit.
 class _HeroSection extends ConsumerWidget {
   const _HeroSection();
@@ -555,9 +560,8 @@ class _HeroSection extends ConsumerWidget {
     final activeLoan = loans.where((l) => l.nextInstallment != null).toList();
     if (activeLoan.isNotEmpty) {
       activeLoan.sort(
-        (a, b) => a.nextInstallment!.dueDate.compareTo(
-          b.nextInstallment!.dueDate,
-        ),
+        (a, b) =>
+            a.nextInstallment!.dueDate.compareTo(b.nextInstallment!.dueDate),
       );
       final loan = activeLoan.first;
       final next = loan.nextInstallment!;
@@ -570,26 +574,43 @@ class _HeroSection extends ConsumerWidget {
       );
     }
 
-    return ref.watch(_homeLimitProvider).when(
-      loading: () => const _HeroDomeContent(
-        label: 'Available limit',
-        amount: 0,
-        sub: 'Loading…',
-      ),
-      error: (_, _) => const _HeroDomeContent(
-        label: 'Available limit',
-        amount: 0,
-        sub: 'You can borrow up to · Building trust',
-      ),
-      data: (limit) => _HeroDomeContent(
-        label: limit == null ? 'Available limit' : 'Available limit',
-        amount: limit?.limitKwacha ?? 0,
-        sub: limit == null
-            ? 'You can borrow up to · Building trust'
-            : 'You can borrow up to · ${limit.lenderName}',
-        onTap: limit != null ? () => context.push('/c/request') : null,
-      ),
-    );
+    return ref
+        .watch(_homeLimitProvider)
+        .when(
+          loading: () => const _HeroDomeContent(
+            label: 'Available limit',
+            amount: 0,
+            sub: 'Loading…',
+          ),
+          error: (_, _) => const _HeroDomeContent(
+            label: 'Available limit',
+            amount: 0,
+            sub: 'Could not load your limit',
+          ),
+          data: (limit) {
+            if (limit == null) {
+              return _HeroDomeContent(
+                label: 'Available limit',
+                amount: 0,
+                sub: 'Select a lender in My lenders',
+                onTap: () => context.push('/c/lenders'),
+              );
+            }
+            final available =
+                limit.limitKwacha >= 100 && limit.blockedReason == null;
+            return _HeroDomeContent(
+              label: 'Available limit',
+              amount: available ? limit.limitKwacha : 0,
+              sub: available
+                  ? 'You can borrow up to · ${limit.lenderName}'
+                  : limit.blockedReason ??
+                        'No available limit with ${limit.lenderName}',
+              onTap: available
+                  ? () => context.push('/c/request')
+                  : () => context.push('/c/lenders'),
+            );
+          },
+        );
   }
 }
 
@@ -639,7 +660,7 @@ class _HeroDomeContent extends StatelessWidget {
                 ),
                 TextSpan(
                   text: n.format(amount),
-                  style: GoogleFonts.poppins(
+                  style: AppFonts.poppins(
                     fontSize: 32,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.6,
@@ -797,9 +818,18 @@ class _SectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
+        Container(
+          width: 3,
+          height: 13,
+          decoration: BoxDecoration(
+            color: AppColors.blue500,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(width: 8),
         Text(
           title,
-          style: GoogleFonts.poppins(
+          style: AppFonts.poppins(
             fontSize: 13.5,
             fontWeight: FontWeight.w700,
             color: AppColors.ink,
@@ -809,13 +839,9 @@ class _SectionHeader extends StatelessWidget {
         if (onSeeAll != null)
           GestureDetector(
             onTap: onSeeAll,
-            child: const Text(
+            child: Text(
               'See all',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: AppColors.blue600,
-              ),
+              style: AppText.linkLabel.copyWith(fontSize: 11),
             ),
           ),
       ],
@@ -1067,12 +1093,15 @@ class _ActionButtons extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final active = loans.where((l) => l.nextInstallment != null).toList()
-      ..sort((a, b) =>
-          a.nextInstallment!.dueDate.compareTo(b.nextInstallment!.dueDate));
+      ..sort(
+        (a, b) =>
+            a.nextInstallment!.dueDate.compareTo(b.nextInstallment!.dueDate),
+      );
     final hasActive = active.isNotEmpty;
     // Hide Apply when the client has any outstanding loan — they must clear
     // it before taking a new one. Only cleared loans don't block the button.
     final hasOutstanding = loans.any((l) => l.status != LoanStatus.cleared);
+    final hasSelectedLender = ref.watch(selectedLenderProvider) != null;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 14),
@@ -1083,7 +1112,6 @@ class _ActionButtons extends ConsumerWidget {
               child: _HomeActionBtn(
                 icon: Icons.north_east_rounded,
                 label: 'Repay',
-                green: true,
                 onTap: () => showPaySheet(context, ref, active.first),
               ),
             ),
@@ -1094,8 +1122,9 @@ class _ActionButtons extends ConsumerWidget {
               child: _HomeActionBtn(
                 icon: Icons.add_rounded,
                 label: 'Apply',
-                green: false,
-                onTap: () => context.push('/c/request'),
+                onTap: () => context.push(
+                  hasSelectedLender ? '/c/request' : '/c/lenders',
+                ),
               ),
             ),
         ],
@@ -1108,38 +1137,33 @@ class _HomeActionBtn extends StatelessWidget {
   const _HomeActionBtn({
     required this.icon,
     required this.label,
-    required this.green,
     required this.onTap,
   });
   final IconData icon;
   final String label;
-  final bool green;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    // These sit on the white body under the hero, so both take the navy
+    // primary: gold on white is only ≈1.8:1 and gold belongs to the dome.
+    // Repay is money LEAVING, so it is neutral navy, green means success.
+    const ink = Colors.white;
     return GestureDetector(
       onTap: onTap,
       child: Container(
         height: AppSizes.button,
         decoration: BoxDecoration(
-          gradient: green ? AppGradients.green : AppGradients.brand,
+          gradient: AppGradients.cta,
           borderRadius: BorderRadius.circular(AppRadii.button),
-          boxShadow: green ? AppShadows.shActionGreen : AppShadows.shAction,
+          boxShadow: AppShadows.shButton,
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 18, color: Colors.white),
+            Icon(icon, size: 18, color: ink),
             const SizedBox(width: 7),
-            Text(
-              label,
-              style: GoogleFonts.poppins(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
+            Text(label, style: AppText.buttonLabel.copyWith(color: ink)),
           ],
         ),
       ),
@@ -1247,7 +1271,8 @@ class _ErrorRetry extends StatelessWidget {
               icon: const Icon(Icons.refresh_rounded, size: 16),
               label: const Text('Retry'),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.blue600,
+                backgroundColor: AppColors.blue500,
+                foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppRadii.button),
                 ),
@@ -1265,70 +1290,78 @@ class _ErrorRetry extends StatelessWidget {
 final _homeLimitProvider = FutureProvider.autoDispose<_HomeLimit?>((ref) async {
   final session = ref.watch(authControllerProvider).session;
   final userId = session?.userId;
-  if (userId == null) return null;
+  final lenderId = ref.watch(selectedLenderProvider);
+  if (userId == null || lenderId == null) return null;
 
-  // The lender-settings feed is the branding authority used by the loan
-  // detail header. It also keeps the Home hero available for clients whose
-  // completed loans no longer appear in the historical "linked lenders" list.
+  // Home totals stay across every lender. The available-limit hero belongs to
+  // the lender selected for applying, so it never quotes another lender's
+  // limit next to an Apply button that would submit elsewhere.
+  String? lenderName;
   final gate = ref.watch(clientGateProvider).valueOrNull;
-  final gateLenders = gate?.lenders ?? const <LenderStatus>[];
-  final lenderNames = <String, String>{
-    for (final lender in gateLenders) lender.tenantId: lender.name,
-  };
-
-  try {
-    for (final lender in await ref.watch(
-      linkedLendersProvider(userId).future,
-    )) {
-      lenderNames.putIfAbsent(lender.id, () => lender.name);
-    }
-  } catch (_) {
-    // A lender surfaced by client settings is still enough to resolve its
-    // credit allowance, so an out-of-date linked-lenders list is not fatal.
-  }
-
-  // A repaid loan remains a valid lender relationship. Use its tenant id if
-  // the relationship feeds above are delayed.
-  for (final loan in await ref.watch(clientLoansProvider.future)) {
-    final tenantId = loan.tenantId;
-    if (tenantId != null && tenantId.isNotEmpty) {
-      lenderNames.putIfAbsent(tenantId, () => loan.lenderName);
+  for (final lender in gate?.lenders ?? const <LenderStatus>[]) {
+    if (lender.tenantId == lenderId) {
+      lenderName = lender.name;
+      break;
     }
   }
 
-  // The application card on this very screen is also a direct lender
-  // relationship. Some older loan records predate `tenantId`, but requests
-  // always carry the lender id used by the credit-limit endpoint.
-  for (final request in await ref.watch(
-    loanRequestsByClientProvider(userId).future,
-  )) {
-    if (request.lenderId.isNotEmpty) {
-      lenderNames.putIfAbsent(request.lenderId, () => request.lenderName);
-    }
-  }
-
-  _HomeLimit? best;
-  for (final entry in lenderNames.entries) {
+  if (lenderName == null) {
     try {
-      final limit = await ref.read(
-        creditLimitProvider((clientId: userId, lenderId: entry.key)).future,
-      );
-      if (limit.limitKwacha <= 0 || limit.blockedReason != null) continue;
-      if (best == null || limit.limitKwacha > best.limitKwacha) {
-        best = _HomeLimit(
-          limitKwacha: limit.limitKwacha,
-          tier: limit.tier,
-          lenderName: entry.value,
-          nextTier: limit.nextTier,
-          tenantId: entry.key,
-        );
+      for (final lender in await ref.watch(
+        linkedLendersProvider(userId).future,
+      )) {
+        if (lender.id == lenderId) {
+          lenderName = lender.name;
+          break;
+        }
       }
     } catch (_) {
-      // Do not lose a lender-branded Home banner because another lender's
-      // policy has not been published or cannot be reached.
+      // Falling through to the loan/request records is enough to name it.
     }
   }
-  return best;
+
+  if (lenderName == null) {
+    for (final loan in await ref.watch(clientLoansProvider.future)) {
+      if (loan.tenantId == lenderId) {
+        lenderName = loan.lenderName;
+        break;
+      }
+    }
+  }
+  if (lenderName == null) {
+    for (final request in await ref.watch(
+      loanRequestsByClientProvider(userId).future,
+    )) {
+      if (request.lenderId == lenderId) {
+        lenderName = request.lenderName;
+        break;
+      }
+    }
+  }
+
+  final name = lenderName ?? 'your lender';
+  try {
+    final limit = await ref.read(
+      creditLimitProvider((clientId: userId, lenderId: lenderId)).future,
+    );
+    return _HomeLimit(
+      limitKwacha: limit.limitKwacha,
+      tier: limit.tier,
+      lenderName: name,
+      nextTier: limit.nextTier,
+      tenantId: lenderId,
+      blockedReason: limit.blockedReason,
+    );
+  } catch (_) {
+    return _HomeLimit(
+      limitKwacha: 0,
+      tier: '',
+      lenderName: name,
+      nextTier: null,
+      tenantId: lenderId,
+      blockedReason: 'Could not load your limit with $name',
+    );
+  }
 });
 
 class _HomeLimit {
@@ -1338,6 +1371,7 @@ class _HomeLimit {
     required this.lenderName,
     required this.nextTier,
     this.tenantId,
+    this.blockedReason,
   });
 
   final double limitKwacha;
@@ -1345,4 +1379,5 @@ class _HomeLimit {
   final String lenderName;
   final CreditNextTier? nextTier;
   final String? tenantId;
+  final String? blockedReason;
 }

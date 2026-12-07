@@ -1,6 +1,8 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import { PrismaService } from '../../infra/prisma.module';
+import { AuditTrailService, type TrailActorType } from '../audit-trail/audit-trail.service';
+import { amountFromDiff, trailTarget } from '../audit-trail/trail-mapping';
 
 export interface AuditEntry {
   actorId?: string;
@@ -12,17 +14,31 @@ export interface AuditEntry {
   diff?: unknown;
   ip?: string;
   userAgent?: string;
+  /**
+   * Default true. Set false only where the caller already wrote a trail entry
+   * inside its own transaction (the money paths), so the fact is not recorded
+   * twice.
+   */
+  trail?: boolean;
 }
 
 @Injectable()
 export class AuditService {
   private readonly logger = new Logger(AuditService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly trail: AuditTrailService,
+  ) {}
 
   /**
    * Fire-and-observe: an audit failure must never break the business
    * operation, but it MUST be loudly visible in logs.
+   *
+   * Every entry is also mirrored into the append-only trail, so an action can
+   * never be "auditable" but missing from the lender's and the platform's
+   * history. Money paths pass `trail: false` because they write their own
+   * entry inside the business transaction, which is stronger than this.
    */
   async record(entry: AuditEntry): Promise<void> {
     try {
@@ -42,6 +58,53 @@ export class AuditService {
     } catch (e) {
       this.logger.error({ err: e, entry }, 'AUDIT WRITE FAILED');
     }
+
+    if (entry.trail === false) return;
+    try {
+      await this.trail.record(this.toTrailEntry(entry));
+    } catch (e) {
+      // Same contract as the log: never fail the business operation.
+      this.logger.error({ err: e, action: entry.action }, 'AUDIT TRAIL MIRROR FAILED');
+    }
+  }
+
+  /**
+   * Maps an operational log entry onto a trail stream. The business object is
+   * the stream when there is one; otherwise the actor, so "what did this person
+   * do" still works for sign-ins and denied permissions.
+   */
+  private toTrailEntry(entry: AuditEntry): {
+    tenantId: string | null;
+    streamType: string;
+    streamId: string;
+    action: string;
+    actorType: TrailActorType;
+    actorId: string | null;
+    reason: string | null;
+    after: unknown;
+    amountMinor: bigint | null;
+    currency: string | null;
+    ip: string | null;
+    userAgent: string | null;
+  } {
+    const amountMinor = amountFromDiff(entry.diff);
+    const reason = (entry.diff as { reason?: unknown } | null | undefined)?.reason;
+    const target = trailTarget(entry, new Date());
+
+    return {
+      tenantId: entry.tenantId ?? null,
+      streamType: target.streamType,
+      streamId: target.streamId,
+      action: entry.action,
+      actorType: entry.actorId ? 'user' : 'system',
+      actorId: entry.actorId ?? null,
+      reason: typeof reason === 'string' ? reason : null,
+      after: entry.diff ?? null,
+      amountMinor,
+      currency: amountMinor === null ? null : 'ZMW',
+      ip: entry.ip ?? null,
+      userAgent: entry.userAgent ?? null,
+    };
   }
 
   list(tenantId?: string, take = 100) {
@@ -84,20 +147,36 @@ export class AuditService {
     createdAt: true,
   } as const;
 
-  private async enrich(rows: Array<{
-    id: string; actorId: string | null; action: string; description: string | null;
-    entity: string | null; entityId: string | null; tenantId: string | null;
-    diff: unknown; ip: string | null; userAgent: string | null; createdAt: Date;
-  }>) {
+  private async enrich(
+    rows: Array<{
+      id: string;
+      actorId: string | null;
+      action: string;
+      description: string | null;
+      entity: string | null;
+      entityId: string | null;
+      tenantId: string | null;
+      diff: unknown;
+      ip: string | null;
+      userAgent: string | null;
+      createdAt: Date;
+    }>,
+  ) {
     const actorIds = [...new Set(rows.map((r) => r.actorId).filter(Boolean))] as string[];
     const tenantIds = [...new Set(rows.map((r) => r.tenantId).filter(Boolean))] as string[];
 
     const [users, tenants] = await Promise.all([
       actorIds.length
-        ? this.prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, displayName: true, role: true } })
+        ? this.prisma.user.findMany({
+            where: { id: { in: actorIds } },
+            select: { id: true, displayName: true, role: true },
+          })
         : [],
       tenantIds.length
-        ? this.prisma.tenant.findMany({ where: { id: { in: tenantIds } }, select: { id: true, name: true } })
+        ? this.prisma.tenant.findMany({
+            where: { id: { in: tenantIds } },
+            select: { id: true, name: true },
+          })
         : [],
     ]);
 
@@ -134,7 +213,11 @@ export class AuditService {
   }
 
   async listAdminConsole(filters: {
-    severity?: string; action?: string; entity?: string; tenantId?: string; take?: number;
+    severity?: string;
+    action?: string;
+    entity?: string;
+    tenantId?: string;
+    take?: number;
   }) {
     const rows = await this.prisma.auditLog.findMany({
       where: {
@@ -147,7 +230,9 @@ export class AuditService {
       select: this.SELECT_CONSOLE,
     });
     const items = await this.enrich(rows);
-    return { items: filters.severity ? items.filter((i) => i.severity === filters.severity) : items };
+    return {
+      items: filters.severity ? items.filter((i) => i.severity === filters.severity) : items,
+    };
   }
 
   async getOne(id: string, tenantId?: string) {
@@ -166,9 +251,15 @@ export class AuditService {
     const [total, today, all] = await Promise.all([
       this.prisma.auditLog.count({ where }),
       this.prisma.auditLog.count({ where: { ...where, createdAt: { gte: todayStart } } }),
-      this.prisma.auditLog.findMany({ where, select: { action: true }, take: 1000, orderBy: { createdAt: 'desc' } }),
+      this.prisma.auditLog.findMany({
+        where,
+        select: { action: true },
+        take: 1000,
+        orderBy: { createdAt: 'desc' },
+      }),
     ]);
-    let warn = 0, critical = 0;
+    let warn = 0,
+      critical = 0;
     for (const r of all) {
       const s = this.sev(r.action);
       if (s === 'warn') warn++;
@@ -178,12 +269,7 @@ export class AuditService {
   }
 
   /** C4: the platform admin viewer — action prefix / entity / tenant filters. */
-  listFiltered(filters: {
-    action?: string;
-    entity?: string;
-    tenantId?: string;
-    take?: number;
-  }) {
+  listFiltered(filters: { action?: string; entity?: string; tenantId?: string; take?: number }) {
     const action = filters.action;
     return this.prisma.auditLog.findMany({
       where: {
@@ -194,8 +280,15 @@ export class AuditService {
       orderBy: { createdAt: 'desc' },
       take: Math.min(Math.max(filters.take ?? 100, 1), 200),
       select: {
-        id: true, actorId: true, action: true, entity: true,
-        entityId: true, tenantId: true, diff: true, ip: true, createdAt: true,
+        id: true,
+        actorId: true,
+        action: true,
+        entity: true,
+        entityId: true,
+        tenantId: true,
+        diff: true,
+        ip: true,
+        createdAt: true,
       },
     });
   }

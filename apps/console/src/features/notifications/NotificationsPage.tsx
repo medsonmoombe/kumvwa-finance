@@ -35,19 +35,30 @@ export function NotificationsPage() {
 
   const load = useCallback(() => {
     setError('');
-    api.get<{ items: NotificationRow[]; unread: number }>('/notifications', { params: { limit: 50 } })
-      .then((r) => { setItems(r.data.items); setUnread(r.data.unread); })
+    api
+      .get<{ items: NotificationRow[]; unread: number }>('/notifications', {
+        params: { limit: 50 },
+      })
+      .then((r) => {
+        setItems(r.data.items);
+        setUnread(r.data.unread);
+      })
       .catch((e) => setError(apiError(e)));
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
   // The API returns the most recent 50 with no `q`, so filtering happens here.
   const visible = items?.filter((n) => rowMatches(n, SEARCH_KEYS, q)) ?? null;
 
   async function markRead(id: string) {
     await api.post(`/notifications/${id}/read`).catch(() => {});
-    setItems((prev) => prev?.map((n) => n.id === id ? { ...n, readAt: new Date().toISOString() } : n) ?? null);
+    setItems(
+      (prev) =>
+        prev?.map((n) => (n.id === id ? { ...n, readAt: new Date().toISOString() } : n)) ?? null,
+    );
     setUnread((u) => Math.max(0, u - 1));
   }
 
@@ -55,10 +66,16 @@ export function NotificationsPage() {
     setMarkingAll(true);
     try {
       await api.post('/notifications/read-all');
-      setItems((prev) => prev?.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })) ?? null);
+      setItems(
+        (prev) =>
+          prev?.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })) ?? null,
+      );
       setUnread(0);
-    } catch (e) { setError(apiError(e)); }
-    finally { setMarkingAll(false); }
+    } catch (e) {
+      setError(apiError(e));
+    } finally {
+      setMarkingAll(false);
+    }
   }
 
   return (
@@ -68,7 +85,12 @@ export function NotificationsPage() {
         sub={unread > 0 ? `${unread} unread` : 'All caught up'}
         actions={
           <>
-            <SearchInput value={q} onChange={setQ} placeholder="Search notifications" className="w-[180px]" />
+            <SearchInput
+              value={q}
+              onChange={setQ}
+              placeholder="Search notifications"
+              className="w-[180px]"
+            />
             {unread > 0 && (
               <Pill tone="ghost" onClick={() => void markAllRead()} disabled={markingAll}>
                 <FiCheck size={11} /> {markingAll ? 'Marking…' : 'Mark all read'}
@@ -78,7 +100,11 @@ export function NotificationsPage() {
         }
       />
 
-      {error && <div className="mb-3"><ErrorBox message={error} /></div>}
+      {error && (
+        <div className="mb-3">
+          <ErrorBox message={error} />
+        </div>
+      )}
 
       <div className="overflow-hidden rounded-card border border-line bg-white">
         {!visible ? (
@@ -105,7 +131,9 @@ export function NotificationsPage() {
             {visible.map((n) => (
               <div
                 key={n.id}
-                onClick={() => { if (!n.readAt) void markRead(n.id); }}
+                onClick={() => {
+                  if (!n.readAt) void markRead(n.id);
+                }}
                 className={`flex cursor-pointer gap-3 px-4 py-3.5 transition-colors hover:bg-[#F5F8FE] ${
                   !n.readAt ? 'bg-[#F0F5FF]' : ''
                 }`}
@@ -118,16 +146,16 @@ export function NotificationsPage() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-2">
-                    <b className={`block text-[12.5px] leading-snug ${!n.readAt ? 'text-ink' : 'text-ink-2'}`}>
+                    <b
+                      className={`block text-[12.5px] leading-snug ${!n.readAt ? 'text-ink' : 'text-ink-2'}`}
+                    >
                       {n.title}
                     </b>
                     <span className="shrink-0 text-[10px] text-ink-muted">{date(n.createdAt)}</span>
                   </div>
                   <p className="mt-0.5 text-[11.5px] leading-relaxed text-ink-muted">{n.body}</p>
                 </div>
-                {!n.readAt && (
-                  <div className="mt-2 h-2 w-2 shrink-0 rounded-full bg-brand-500" />
-                )}
+                {!n.readAt && <div className="mt-2 h-2 w-2 shrink-0 rounded-full bg-brand-500" />}
               </div>
             ))}
           </div>

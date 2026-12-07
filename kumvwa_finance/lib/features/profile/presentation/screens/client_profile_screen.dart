@@ -11,6 +11,7 @@ import 'package:kumvwa_finance/core/widgets/client_dome_header.dart';
 import 'package:kumvwa_finance/core/widgets/danger_action_tile.dart';
 import 'package:kumvwa_finance/core/widgets/profile_image_picker.dart';
 import 'package:kumvwa_finance/features/auth/presentation/auth_controller.dart';
+import 'package:kumvwa_finance/features/clients/data/clients_repository.dart';
 import 'package:kumvwa_finance/features/loans/data/loans_repository.dart';
 
 class ClientProfileScreen extends ConsumerWidget {
@@ -22,25 +23,32 @@ class ClientProfileScreen extends ConsumerWidget {
     final name = session?.displayName ?? 'Borrower';
     final phone = session?.phone ?? '';
     final loans = ref.watch(clientLoansProvider).valueOrNull ?? [];
-    final cleared = loans.where((l) => l.status.name == 'cleared').length;
     final totalBorrowed = loans.fold<double>(0, (s, l) => s + l.principal);
+    // On-time is a real count, not a hardcoded 100%: a borrower with one late
+    // payment must not see a perfect record on their own profile.
+    final standing = ref.watch(borrowerStandingProvider).valueOrNull;
+    final judged = standing == null
+        ? 0
+        : standing.items.fold<int>(0, (s, l) => s + l.judgedInstallments);
+    final onTime = standing == null
+        ? 0
+        : standing.items.fold<int>(0, (s, l) => s + l.onTimeInstallments);
 
     return Scaffold(
       backgroundColor: AppColors.bg,
-      body: SafeArea(
-        child: RefreshIndicator(
-          color: AppColors.blue600,
-          onRefresh: () async {
-            ref.invalidate(clientLoansProvider);
-          },
-          child: ListView(
+      body: RefreshIndicator(
+        color: AppColors.blue500,
+        onRefresh: () async {
+          ref.invalidate(clientLoansProvider);
+        },
+        child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.zero,
           children: [
             // Dome scrolls with content — avatar centred inside
             ClientDomeHeader(
               title: name,
-              subtitle: 'Borrower · ${cleared > 0 ? '$cleared cleared' : 'Building trust'}',
+              subtitle: 'Manage your profile and track your borrowing progress',
               bottom: Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Center(
@@ -71,11 +79,17 @@ class ClientProfileScreen extends ConsumerWidget {
                         children: [
                           _StatCell(label: 'Loans', value: '${loans.length}'),
                           const _StatDivider(),
-                          _StatCell(label: 'On-time', value: cleared > 0 ? '100%' : '—'),
+                          _StatCell(
+                            label: 'On-time',
+                            value: judged > 0 ? '$onTime/$judged' : 'N/A',
+                          ),
                           const _StatDivider(),
                           _StatCell(
                             label: 'Borrowed',
-                            value: totalBorrowed > 0 ? Fmt.money(totalBorrowed) : '—',
+                            value: totalBorrowed > 0
+                                ? Fmt.money(totalBorrowed)
+                                : 'N/A',
+                            accent: true,
                           ),
                         ],
                       ),
@@ -84,8 +98,17 @@ class ClientProfileScreen extends ConsumerWidget {
                   _Section(
                     title: 'Account',
                     items: [
-                      _SectionItem(icon: Icons.phone_rounded, label: 'Phone', value: phone),
-                      const _SectionItem(icon: Icons.person_outline_rounded, label: 'Role', value: 'Borrower', showDivider: false),
+                      _SectionItem(
+                        icon: Icons.phone_rounded,
+                        label: 'Phone',
+                        value: phone,
+                      ),
+                      const _SectionItem(
+                        icon: Icons.person_outline_rounded,
+                        label: 'Role',
+                        value: 'Borrower',
+                        showDivider: false,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -105,7 +128,7 @@ class ClientProfileScreen extends ConsumerWidget {
                       _SectionItem(
                         icon: Icons.people_outline_rounded,
                         label: 'My lenders',
-                        onTap: () => _soon(context, 'My lenders'),
+                        onTap: () => context.push('/c/lenders'),
                         showDivider: false,
                       ),
                     ],
@@ -115,7 +138,8 @@ class ClientProfileScreen extends ConsumerWidget {
                   // the list above.
                   DangerActionTile(
                     label: 'Sign out',
-                    description: 'You will need your phone number and password to sign back in.',
+                    description:
+                        'You will need your phone number and password to sign back in.',
                     onConfirm: () async {
                       await ref.read(authControllerProvider.notifier).logout();
                     },
@@ -135,29 +159,22 @@ class ClientProfileScreen extends ConsumerWidget {
             ),
           ],
         ),
-        ),
       ),
     );
   }
 
-  void _soon(BuildContext context, String what) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$what coming soon'),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.card),
-        ),
-      ),
-    );
-  }
 }
 
 // Stats strip cells — matches HTML .stats > div
 class _StatCell extends StatelessWidget {
-  const _StatCell({required this.label, required this.value});
+  const _StatCell({
+    required this.label,
+    required this.value,
+    this.accent = false,
+  });
   final String label;
   final String value;
+  final bool accent;
 
   @override
   Widget build(BuildContext context) => Expanded(
@@ -165,12 +182,14 @@ class _StatCell extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 13),
       child: Column(
         children: [
-          Text(
-            label.toUpperCase(),
-            style: AppText.statLabel,
-          ),
+          Text(label.toUpperCase(), style: AppText.statLabel),
           const SizedBox(height: 3),
-          Text(value, style: AppText.statValue),
+          Text(
+            value,
+            style: AppText.statValue.copyWith(
+              color: accent ? const Color(0xFFFBBF24) : null,
+            ),
+          ),
         ],
       ),
     ),
@@ -204,7 +223,20 @@ class _Section extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-            child: Text(title.toUpperCase(), style: AppText.eyebrowInk),
+            child: Row(
+              children: [
+                Container(
+                  width: 3,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFBBF24),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Text(title.toUpperCase(), style: AppText.eyebrowInk),
+              ],
+            ),
           ),
           const Divider(height: 1, color: AppColors.line2),
           ...items,

@@ -66,9 +66,7 @@ export class ComplianceService {
         address: client.address,
         status: client.status,
         // Null once anonymised (erasure wipes the ciphertext).
-        nrc: client.nrcEncrypted
-          ? this.nrc.decrypt(client.nrcEncrypted)
-          : null,
+        nrc: client.nrcEncrypted ? this.nrc.decrypt(client.nrcEncrypted) : null,
         createdAt: client.createdAt,
       },
       lenders: client.lenderLinks.map((l) => ({
@@ -169,7 +167,7 @@ export class ComplianceService {
                 phone: `deleted:${userId}`,
               },
             }),
-            // Kill every live session — erasure must end access immediately.
+            // Kill every live session, erasure must end access immediately.
             this.prisma.refreshToken.updateMany({
               where: { userId, revokedAt: null },
               data: { revokedAt: now },

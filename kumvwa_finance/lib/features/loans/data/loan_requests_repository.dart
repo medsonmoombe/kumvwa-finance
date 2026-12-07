@@ -27,7 +27,7 @@ abstract class LoanRequestsRepository {
   });
 
   /// Credit allowance for one lender (M5 ladder). In the real system this is
-  /// computed server-side from the tenant's published credit policy — the app
+  /// computed server-side from the tenant's published credit policy, the app
   /// only displays it. `lenderId` null falls back to the client's first linked
   /// lender.
   Future<CreditLimit> creditLimit(String clientId, {String? lenderId});
@@ -42,7 +42,7 @@ abstract class LoanRequestsRepository {
   Future<LoanRequest> reject(String requestId, {required String feedback});
 }
 
-/// In-memory mock — swap for API later; screens don't change.
+/// In-memory mock, swap for API later; screens don't change.
 class MockLoanRequestsRepository implements LoanRequestsRepository {
   final Map<String, LoanRequest> _db = {};
   var _seq = 1006;
@@ -211,7 +211,7 @@ class MockLoanRequestsRepository implements LoanRequestsRepository {
         limitKwacha: 15000,
         tier: 'VIP',
         maxTermMonths: 12,
-        nextTier: null, // top rung — nothing left to unlock
+        nextTier: null, // top rung: nothing left to unlock
       ),
       >= 700 => const CreditLimit(
         limitKwacha: 10000,
@@ -422,7 +422,7 @@ class ApiLoanRequestsRepository implements LoanRequestsRepository {
 
   @override
   Future<CreditLimit> creditLimit(String clientId, {String? lenderId}) async {
-    // Server-computed from the tenant's published credit policy (M5) — the
+    // Server-computed from the tenant's published credit policy (M5), the
     // banner can't disagree with a submit rejection. Scoped per lender.
     final res = await _client.getA(
       lenderId == null ? '/credit-limit' : '/credit-limit?lenderId=$lenderId',

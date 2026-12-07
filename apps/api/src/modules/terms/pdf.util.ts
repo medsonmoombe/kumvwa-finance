@@ -6,11 +6,7 @@ import PDFDocument from 'pdfkit';
  * plain text by design (the same string serves app screens, the console and
  * this PDF), so no rich layout is needed — just readable, printable text.
  */
-export function textToPdf(
-  title: string,
-  subtitle: string,
-  body: string,
-): Promise<Buffer> {
+export function textToPdf(title: string, subtitle: string, body: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ margin: 50, size: 'A4' });
     const chunks: Buffer[] = [];

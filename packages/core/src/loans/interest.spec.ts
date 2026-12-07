@@ -2,7 +2,28 @@ import {
   distributeInterest,
   interestPaidOnInstallment,
   nominalInterestMinor,
+  remainingInterestMinor,
 } from './interest';
+
+describe('remainingInterestMinor', () => {
+  it('is the contracted interest while nothing is booked', () => {
+    expect(remainingInterestMinor(30_000n, 0n)).toBe(30_000n);
+  });
+
+  it('shrinks by what earlier rows already booked', () => {
+    expect(remainingInterestMinor(30_000n, 15_000n)).toBe(15_000n);
+  });
+
+  it('is zero once the loan is fully recognised', () => {
+    expect(remainingInterestMinor(30_000n, 30_000n)).toBe(0n);
+  });
+
+  // Historical rows can over-book (the rollover double count). The cap must
+  // clamp to zero rather than hand back a negative allowance.
+  it('never goes negative when more was booked than contracted', () => {
+    expect(remainingInterestMinor(30_000n, 41_539n)).toBe(0n);
+  });
+});
 
 describe('nominalInterestMinor', () => {
   it('is totalDue minus principal minus fee', () => {

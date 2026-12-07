@@ -11,6 +11,9 @@ coverage/
 .localpg/
 .localpg13/
 
+# Rendered document samples
+apps/api/tmp/
+
 # Local documents storage
 docs/*
 !docs/.gitkeep

@@ -19,11 +19,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/guards/public.decorator';
 import { Roles } from '../../common/guards/roles.decorator';
 import { AllowUnverifiedTenant } from '../../common/guards/unverified-tenant.decorator';
-import {
-  CreateUploadUrlDto,
-  LocalStorageParamDto,
-  MAX_UPLOAD_BYTES,
-} from './dto/files.dto';
+import { CreateUploadUrlDto, LocalStorageParamDto, MAX_UPLOAD_BYTES } from './dto/files.dto';
 import { FilesService } from './files.service';
 import type { LocalStorageDriver } from './storage/local-storage.driver';
 import { StorageService } from './storage.service';
@@ -55,12 +51,12 @@ export class FilesController {
 
 /**
  * Split out so `platform_admin` can open a lender's certificate from the
- * verification queue — admins have no `tenantId` of their own.
+ * verification queue, admins have no `tenantId` of their own.
  */
 /**
  * Borrower self-service uploads. Clients have no `tenantId`, so their files
  * are created tenant-less under the `clients/` storage prefix. Only an NRC
- * photo may be uploaded — the plainer KYC document kinds stay lender-side.
+ * photo may be uploaded, the plainer KYC document kinds stay lender-side.
  */
 @Roles('client')
 @Controller('files/client')
@@ -69,10 +65,8 @@ export class ClientFilesController {
 
   @Post('upload-url')
   uploadUrl(@CurrentUser() u: TokenClaims, @Body() dto: CreateUploadUrlDto) {
-    if (!['nrc_photo', 'profile_image'].includes(dto.kind)) {
-      throw new BadRequestException(
-        'Clients may only upload NRC photos or a profile image',
-      );
+    if (!['nrc_photo', 'profile_image', 'kyc_document'].includes(dto.kind)) {
+      throw new BadRequestException('Clients may only upload NRC photos, a document or a profile image');
     }
     return this.files.createUploadUrl(null, u.sub, dto);
   }
@@ -114,7 +108,7 @@ export class PlatformProfileFilesController {
 
 @Roles('tenant_owner', 'tenant_staff', 'platform_admin')
 // A pending/rejected lender must still be able to open their own certificate
-// from /verify — `downloadUrl` scopes by tenantId, so nothing leaks.
+// from /verify, `downloadUrl` scopes by tenantId, so nothing leaks.
 @AllowUnverifiedTenant()
 @Controller('files')
 export class FilesDownloadController {
@@ -141,11 +135,7 @@ export class LocalStorageController {
 
   /** Raw PUT: streams the body straight into `docs/<key>`. */
   @Put('local-storage/upload')
-  async upload(
-    @Query() query: LocalStorageParamDto,
-    @Req() req: Request,
-    @Res() res: Response,
-  ) {
+  async upload(@Query() query: LocalStorageParamDto, @Req() req: Request, @Res() res: Response) {
     const driver = this.mustLocal();
     this.mustVerify(driver, 'put', query);
 
@@ -181,9 +171,7 @@ export class LocalStorageController {
   private mustLocal() {
     const driver = this.storage.getLocalDriver();
     if (!driver) {
-      throw new NotFoundException(
-        'Local storage is not active — set STORAGE_DRIVER=local',
-      );
+      throw new NotFoundException('Local storage is not active: set STORAGE_DRIVER=local');
     }
     return driver;
   }

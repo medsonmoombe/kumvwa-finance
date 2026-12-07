@@ -3,18 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kumvwa_finance/core/widgets/danger_action_tile.dart';
 
-ProviderScope _host(Widget child) =>
-    ProviderScope(child: MaterialApp(home: Scaffold(body: child)));
+ProviderScope _host(Widget child) => ProviderScope(
+  child: MaterialApp(home: Scaffold(body: child)),
+);
 
 void main() {
   testWidgets('asks before signing out', (tester) async {
     var confirmed = 0;
     await tester.pumpWidget(
       _host(
-        DangerActionTile(
-          label: 'Sign out',
-          onConfirm: () async => confirmed++,
-        ),
+        DangerActionTile(label: 'Sign out', onConfirm: () async => confirmed++),
       ),
     );
 
@@ -33,10 +31,7 @@ void main() {
     var confirmed = 0;
     await tester.pumpWidget(
       _host(
-        DangerActionTile(
-          label: 'Sign out',
-          onConfirm: () async => confirmed++,
-        ),
+        DangerActionTile(label: 'Sign out', onConfirm: () async => confirmed++),
       ),
     );
 

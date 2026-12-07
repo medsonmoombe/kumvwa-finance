@@ -10,24 +10,13 @@ import {
 } from 'react-icons/fi';
 import { useLocation, useNavigate } from 'react-router-dom';
 
-import {
-  Field,
-  FormGrid,
-  FormSection,
-  PageActionBar,
-  Pill,
-} from '../../components/kit';
+import { Field, FormGrid, FormSection, PageActionBar, Pill } from '../../components/kit';
 import { Badge, ErrorBox, inputCls } from '../../components/ui';
 import { api, apiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { date } from '../../lib/format';
 import { formatNrc, nrcError } from '../../lib/nrc';
-import {
-  MAX_UPLOAD_MB,
-  assertUploadable,
-  uploadErrorMessage,
-  uploadFile,
-} from '../../lib/upload';
+import { MAX_UPLOAD_MB, assertUploadable, uploadErrorMessage, uploadFile } from '../../lib/upload';
 
 type StepState = 'done' | 'current' | 'todo';
 
@@ -45,7 +34,9 @@ function StageRow({ label, state, detail }: { label: string; state: StepState; d
         )}
       </span>
       <div className="flex-1">
-        <b className={`block text-[12px] ${state === 'todo' ? 'text-ink-muted' : 'text-ink'}`}>{label}</b>
+        <b className={`block text-[12px] ${state === 'todo' ? 'text-ink-muted' : 'text-ink'}`}>
+          {label}
+        </b>
         {detail && <span className="text-[10.5px] text-ink-muted">{detail}</span>}
       </div>
     </div>
@@ -89,7 +80,8 @@ function PendingUploadForm({
       </div>
       <div className="p-3.5">
         <p className="text-[12.5px] leading-relaxed text-ink-2">
-          Upload your <b>Bank of Zambia registration certificate</b> and owner NRC to activate lending.
+          Upload your <b>Bank of Zambia registration certificate</b> and owner NRC to activate
+          lending.
         </p>
 
         <label
@@ -112,7 +104,9 @@ function PendingUploadForm({
           ) : (
             <>
               <b className="mt-2 text-[12.5px] text-ink">Click to attach certificate</b>
-              <span className="mt-0.5 text-[10.5px] text-ink-muted">PDF, JPG or PNG · max {MAX_UPLOAD_MB} MB</span>
+              <span className="mt-0.5 text-[10.5px] text-ink-muted">
+                PDF, JPG or PNG · max {MAX_UPLOAD_MB} MB
+              </span>
             </>
           )}
           <input
@@ -121,7 +115,10 @@ function PendingUploadForm({
             className="hidden"
             onChange={(e) => {
               const picked = e.target.files?.[0] ?? null;
-              if (!picked) { onPickFile(null, ''); return; }
+              if (!picked) {
+                onPickFile(null, '');
+                return;
+              }
               try {
                 assertUploadable(picked);
                 onPickFile(picked, '');
@@ -170,9 +167,15 @@ function PendingUploadForm({
         <div className="mt-3 flex items-center gap-2">
           <Pill onClick={onSubmit} disabled={busy || missing.length > 0}>
             <FiUploadCloud size={12} />
-            {busy ? 'Submitting…' : status === 'rejected' ? 'Resubmit for review' : 'Submit for review'}
+            {busy
+              ? 'Submitting…'
+              : status === 'rejected'
+                ? 'Resubmit for review'
+                : 'Submit for review'}
           </Pill>
-          <span className="text-[10.5px] text-ink-muted">All documents are audited upon review.</span>
+          <span className="text-[10.5px] text-ink-muted">
+            All documents are audited upon review.
+          </span>
         </div>
       </div>
     </div>
@@ -193,16 +196,38 @@ function PendingProgressCard({
   return (
     <div className="overflow-hidden rounded-card border border-line bg-white shadow-c1">
       <FormSection title="Application progress" defaultOpen>
-        <StageRow label="Business registered" state="done" detail={`Created ${date(tenant.createdAt)}`} />
+        <StageRow
+          label="Business registered"
+          state="done"
+          detail={`Created ${date(tenant.createdAt)}`}
+        />
         <StageRow
           label="BOZ certificate submitted"
           state={tenant.bozSubmittedAt ? 'done' : needsSubmission ? 'current' : 'todo'}
-          detail={tenant.bozSubmittedAt ? `Submitted ${date(tenant.bozSubmittedAt)}` : 'Awaiting certificate & NRC'}
+          detail={
+            tenant.bozSubmittedAt
+              ? `Submitted ${date(tenant.bozSubmittedAt)}`
+              : 'Awaiting certificate & NRC'
+          }
         />
         <StageRow
           label="Review decision"
-          state={status === 'active' ? 'done' : status === 'rejected' ? 'current' : underReview ? 'current' : 'todo'}
-          detail={status === 'rejected' ? 'Resubmission needed' : underReview ? 'In review queue' : undefined}
+          state={
+            status === 'active'
+              ? 'done'
+              : status === 'rejected'
+                ? 'current'
+                : underReview
+                  ? 'current'
+                  : 'todo'
+          }
+          detail={
+            status === 'rejected'
+              ? 'Resubmission needed'
+              : underReview
+                ? 'In review queue'
+                : undefined
+          }
         />
       </FormSection>
 
@@ -214,14 +239,15 @@ function PendingProgressCard({
           <Field label="Certificate on file">
             {tenant.bozFile ? `Attached · ${(tenant.bozFile.size / 1024).toFixed(0)} KB` : 'None'}
           </Field>
-          <Field label="Submitted">{tenant.bozSubmittedAt ? date(tenant.bozSubmittedAt) : 'Not yet'}</Field>
+          <Field label="Submitted">
+            {tenant.bozSubmittedAt ? date(tenant.bozSubmittedAt) : 'Not yet'}
+          </Field>
           <Field label="Registered">{date(tenant.createdAt)}</Field>
         </FormGrid>
       </FormSection>
     </div>
   );
 }
-
 
 /**
  * The BOZ gate. A rejected application is resubmitted from here, so this page
@@ -244,9 +270,7 @@ export function PendingPage() {
   const [flash, setFlash] = useState('');
   // A certificate that could not be attached during sign-up arrives here with
   // its reason, so the owner is not left guessing why the wizard ended early.
-  const [notice] = useState(
-    () => (location.state as { notice?: string } | null)?.notice ?? '',
-  );
+  const [notice] = useState(() => (location.state as { notice?: string } | null)?.notice ?? '');
   const poll = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
 
   const status = tenant?.status ?? 'pending_verification';
@@ -297,7 +321,7 @@ export function PendingPage() {
     setError('');
     setFlash('');
 
-    // Step 1 — storage. Its failures are network/credentials, not validation.
+    // Step 1, storage. Its failures are network/credentials, not validation.
     let fileId = '';
     try {
       fileId = await uploadFile(file, 'boz_certificate');
@@ -307,7 +331,7 @@ export function PendingPage() {
       return;
     }
 
-    // Step 2 — hand the confirmed document to the review queue.
+    // Step 2, hand the confirmed document to the review queue.
     try {
       await api.post('/tenants/me/verification', { fileId, ownerNrc: nrc });
     } catch (e) {
@@ -320,7 +344,7 @@ export function PendingPage() {
     setFile(null);
     setNrc('');
     setFlash(
-      'Certificate submitted successfully — our team will review it and this page updates automatically.',
+      'Certificate submitted successfully. Our team will review it and this page updates automatically.',
     );
     setBusy(false);
   }, [file, fileError, nrc, refreshSession]);
@@ -356,8 +380,16 @@ export function PendingPage() {
         }
       />
 
-      {notice && <div className="mb-3"><ErrorBox message={notice} /></div>}
-      {error && <div className="mb-3"><ErrorBox message={error} /></div>}
+      {notice && (
+        <div className="mb-3">
+          <ErrorBox message={notice} />
+        </div>
+      )}
+      {error && (
+        <div className="mb-3">
+          <ErrorBox message={error} />
+        </div>
+      )}
       {flash && (
         <div className="mb-3 flex items-center gap-2 rounded-[3px] border border-accent-500/30 bg-accent-50 px-3.5 py-2.5 text-[12px] font-semibold text-accent-700">
           <FiCheckCircle size={13} /> {flash}
@@ -367,7 +399,9 @@ export function PendingPage() {
       {/* ── rejected reason banner ── */}
       {status === 'rejected' && (
         <div className="mb-3 overflow-hidden rounded-card border border-danger-500/30 bg-white shadow-c1">
-          <div className="band"><span className="t">Changes requested by reviewer</span></div>
+          <div className="band">
+            <span className="t">Changes requested by reviewer</span>
+          </div>
           <div className="p-3.5 text-[12.5px] leading-relaxed text-ink-2">
             {tenant.verificationNote ?? 'Your application needs changes before it can be approved.'}
             <p className="mt-2 text-[11px] text-ink-muted">
@@ -383,7 +417,7 @@ export function PendingPage() {
           <div className="band">
             <span className="t">Under review</span>
             <span className="ml-auto text-[10px] font-bold text-ink-muted">
-              submitted {tenant.bozSubmittedAt ? date(tenant.bozSubmittedAt) : '—'}
+              submitted {tenant.bozSubmittedAt ? date(tenant.bozSubmittedAt) : 'N/A'}
             </span>
           </div>
           <div className="p-3.5">
@@ -392,7 +426,8 @@ export function PendingPage() {
               <b>Our team is reviewing your business application.</b>
             </div>
             <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-muted">
-              Review typically takes 1–2 working days. This page updates automatically upon approval.
+              Review typically takes1 to 2 working days. This page updates automatically upon
+              approval.
             </p>
             {tenant.bozFile && (
               <div className="mt-3 flex items-center gap-2 border-t border-line-2 pt-3 text-[12px]">
@@ -438,7 +473,9 @@ export function PendingPage() {
       {/* ── suspended ── */}
       {status === 'suspended' && (
         <div className="mb-3 overflow-hidden rounded-card border border-line bg-white shadow-c1">
-          <div className="band"><span className="t">Account suspended</span></div>
+          <div className="band">
+            <span className="t">Account suspended</span>
+          </div>
           <div className="p-3.5 text-[12.5px] leading-relaxed text-ink-2">
             This business cannot be verified while suspended. Contact Kumvwa support.
           </div>

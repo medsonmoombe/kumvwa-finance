@@ -1,12 +1,4 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Headers,
-  Param,
-  Post,
-  Query,
-} from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post, Query } from '@nestjs/common';
 
 import type { TokenClaims } from '../../common/crypto/token.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -61,6 +53,22 @@ export class PaymentsController {
   @RequirePermissions('payments.charge')
   cancel(@CurrentUser() u: TokenClaims, @Param('id') id: string) {
     return this.payments.cancel(u, id);
+  }
+}
+
+/**
+ * The caller's own balance. One route for lenders and platform admins: the
+ * scope is derived from the token in the service, so neither can ask for the
+ * other's numbers.
+ */
+@Roles('tenant_owner', 'tenant_staff', 'platform_admin')
+@Controller('payments')
+export class BalanceController {
+  constructor(private readonly payments: PaymentsService) {}
+
+  @Get('balance')
+  balance(@CurrentUser() u: TokenClaims) {
+    return this.payments.balance(u);
   }
 }
 

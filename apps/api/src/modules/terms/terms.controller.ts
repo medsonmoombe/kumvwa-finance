@@ -17,19 +17,14 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/guards/public.decorator';
 import { Roles } from '../../common/guards/roles.decorator';
 import { RequirePermissions } from '../../common/guards/permissions.decorator';
-import {
-  isLegalDocumentKind,
-  type LegalDocumentKind,
-} from './legal-documents';
+import { isLegalDocumentKind, type LegalDocumentKind } from './legal-documents';
 import { textToPdf } from './pdf.util';
 import { TermsService, type AcceptScope } from './terms.service';
 
 /** Turns a bad `:kind` into a 400 rather than a confusing empty document. */
 function parseKind(v: string): LegalDocumentKind {
   if (!isLegalDocumentKind(v)) {
-    throw new BadRequestException(
-      `Unknown document "${v}". Expected "terms" or "privacy".`,
-    );
+    throw new BadRequestException(`Unknown document "${v}". Expected "terms" or "privacy".`);
   }
   return v;
 }
@@ -87,10 +82,7 @@ export class TermsController {
 
   @Public()
   @Get('platform/:kind/pdf')
-  async platformDocumentPdfRoute(
-    @Param('kind') kind: string,
-    @Res() res: Response,
-  ) {
+  async platformDocumentPdfRoute(@Param('kind') kind: string, @Res() res: Response) {
     return this.platformDocumentPdf(parseKind(kind), res);
   }
 
@@ -99,7 +91,7 @@ export class TermsController {
     if (!p) throw new NotFoundException('Document not available');
     const title = this.terms.documentTitle(kind);
     const pdf = await textToPdf(
-      `Kumvwa Finance — ${title}`,
+      `Kumvwa Finance: ${title}`,
       `Version ${p.version} · Published ${p.publishedAt.toDateString()}`,
       p.body,
     );
@@ -123,14 +115,14 @@ export class TermsController {
     };
   }
 
-  /** Same as above, per-lender. Public — shown pre-acceptance in the app. */
+  /** Same as above, per-lender. Public, shown pre-acceptance in the app. */
   @Public()
   @Get('tenant/:tenantId/pdf')
   async tenantPdf(@Param('tenantId') tenantId: string, @Res() res: Response) {
     const t = await this.terms.tenantLatest(tenantId);
     if (!t) throw new NotFoundException('This business has not published terms');
     const pdf = await textToPdf(
-      `${t.tenant.name} — Lending Terms`,
+      `${t.tenant.name}: Lending Terms`,
       `Version ${t.version} · Published ${t.publishedAt.toDateString()}`,
       t.body,
     );
@@ -148,13 +140,9 @@ export class TermsController {
     return this.terms.clientStatus(u.clientId!, u.sub);
   }
 
-  /** Any authenticated role — platform re-acceptance or client tenant-terms. */
+  /** Any authenticated role, platform re-acceptance or client tenant-terms. */
   @Post('accept')
-  accept(
-    @CurrentUser() u: TokenClaims,
-    @Body() dto: AcceptTermsDto,
-    @Req() req: Request,
-  ) {
+  accept(@CurrentUser() u: TokenClaims, @Body() dto: AcceptTermsDto, @Req() req: Request) {
     return this.terms.accept({
       actorId: u.sub,
       clientId: u.role === 'client' ? u.clientId! : null,
@@ -175,10 +163,7 @@ export class TenantTermsController {
 
   @Roles('tenant_owner', 'tenant_staff')
   @Get(':tenantId/terms')
-  async current(
-    @CurrentUser() u: TokenClaims,
-    @Param('tenantId') tenantId: string,
-  ) {
+  async current(@CurrentUser() u: TokenClaims, @Param('tenantId') tenantId: string) {
     if (tenantId !== u.tenantId) throw new NotFoundException('Terms not found');
     const t = await this.terms.tenantLatest(tenantId);
     return { version: t?.version ?? null, body: t?.body ?? null };

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
+import 'package:kumvwa_finance/core/widgets/app_button.dart';
 import 'package:kumvwa_finance/core/widgets/client_dome_header.dart';
 import 'package:kumvwa_finance/core/theme/app_effects.dart';
 import 'package:kumvwa_finance/core/theme/app_text.dart';
@@ -33,104 +34,146 @@ class NotificationsScreen extends ConsumerWidget {
   /// activity feed" in a borrower voice.
   ({String title, String subtitle}) get _heading => role == 'lender'
       ? (title: 'Alerts', subtitle: 'Activity across your borrowers')
-      : (title: 'Notifications', subtitle: 'Your activity feed');
+      : (
+          title: 'Notifications',
+          subtitle: 'Loan updates, payment reminders and account activity',
+        );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(notificationsProvider(role));
-    final items = async.valueOrNull ?? const <AppNotification>[];
-
-    final header = _header(ref);
-
-    final body = async.when(
-      loading: () => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        children: const [
-          SkeletonCard(),
-          SizedBox(height: 9),
-          SkeletonCard(),
-          SizedBox(height: 9),
-          SkeletonCard(),
-          SizedBox(height: 9),
-          SkeletonCard(),
-        ],
-      ),
-      error: (err, _) {
-        // When embedded as a tab, any failure (including 403 role errors)
-        // shows the empty state — a tab should never show a hard error screen.
-        if (embedded) return _EmptyNotifications(role: role);
-        return _NotifErrorBody(
-          onRetry: () => ref.invalidate(notificationsProvider(role)),
-        );
-      },
-      data: (raw) {
-        if (items.isEmpty) return _EmptyNotifications(role: role);
-        final today = _isToday(items.first.time);
-        return ListView.builder(
-          padding: EdgeInsets.fromLTRB(16, 8, 16, embedded ? 90 : 24),
-          itemCount: items.length + 1,
-          itemBuilder: (_, i) {
-            if (i == 0) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  today ? 'Today' : 'Earlier',
-                  style: AppText.eyebrowInk.copyWith(fontSize: 11),
-                ),
-              );
-            }
-            final n = items[i - 1];
-            final sectionBreak =
-                i > 1 && _isToday(n.time) != _isToday(items[i - 2].time);
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (sectionBreak) ...[
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8, bottom: 8),
-                    child: Text(
-                      'Earlier',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ),
-                ],
-                _NotificationTile(
-                  notification: n,
-                  onTap: () => _openNotification(context, ref, n),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    // Header stays put above the feed; only the feed itself scrolls. On a tab
-    // the whole thing is returned bare because the shell already provides the
-    // Scaffold and bottom nav.
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        header,
-        Expanded(child: body),
+    // The dome is the first item of the page's own list, so it scrolls away
+    // with the feed instead of sitting pinned above it. Slivers keep the feed
+    // lazy: an alert history only grows, and every tile carries text that a
+    // eager column would lay out for the whole account.
+    final page = CustomScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        SliverToBoxAdapter(child: _header(ref)),
+        ..._feed(context, ref, ref.watch(notificationsProvider(role))),
       ],
     );
 
-    if (embedded) return content;
+    if (embedded) return page;
 
     return Scaffold(
       backgroundColor: AppColors.bg,
-      body: SafeArea(
-        child: RefreshIndicator(
-          color: AppColors.blue600,
-          onRefresh: () async => ref.invalidate(notificationsProvider(role)),
-          child: content,
-        ),
+      body: RefreshIndicator(
+        color: AppColors.blue500,
+        onRefresh: () async => ref.invalidate(notificationsProvider(role)),
+        child: page,
       ),
+    );
+  }
+
+  /// Everything below the dome, already padded, the header above it is
+  /// full-bleed, so the gutter belongs here rather than on the list.
+  List<Widget> _feed(
+    BuildContext context,
+    WidgetRef ref,
+    AsyncValue<List<AppNotification>> async,
+  ) {
+    final bottom = embedded ? 90.0 : 24.0;
+
+    return async.when(
+      loading: () => [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, bottom),
+            child: const Column(
+              children: [
+                SkeletonCard(),
+                SizedBox(height: 9),
+                SkeletonCard(),
+                SizedBox(height: 9),
+                SkeletonCard(),
+                SizedBox(height: 9),
+                SkeletonCard(),
+              ],
+            ),
+          ),
+        ),
+      ],
+      error: (err, _) {
+        // When embedded as a tab, any failure (including 403 role errors)
+        // shows the empty state, a tab should never show a hard error screen.
+        if (embedded) {
+          return [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, bottom),
+                child: _EmptyNotifications(role: role),
+              ),
+            ),
+          ];
+        }
+        return [
+          SliverToBoxAdapter(
+            child: _NotifErrorBody(
+              onRetry: () => ref.invalidate(notificationsProvider(role)),
+              isLender: role == 'lender',
+            ),
+          ),
+        ];
+      },
+      data: (items) {
+        if (items.isEmpty) {
+          return [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, bottom),
+                child: _EmptyNotifications(role: role),
+              ),
+            ),
+          ];
+        }
+        final today = _isToday(items.first.time);
+        return [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, bottom),
+            sliver: SliverList.builder(
+              itemCount: items.length + 1,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      today ? 'Today' : 'Earlier',
+                      style: AppText.eyebrowInk.copyWith(fontSize: 11),
+                    ),
+                  );
+                }
+                final i = index - 1;
+                final notification = items[i];
+                final crossesDay =
+                    i > 0 &&
+                    _isToday(notification.time) != _isToday(items[i - 1].time);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (crossesDay)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8, bottom: 8),
+                        child: Text(
+                          'Earlier',
+                          style: AppText.fine.copyWith(
+                            color: AppColors.muted,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    _NotificationTile(
+                      notification: notification,
+                      onTap: () =>
+                          _openNotification(context, ref, notification),
+                      isLender: role == 'lender',
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ];
+      },
     );
   }
 
@@ -194,9 +237,10 @@ class NotificationsScreen extends ConsumerWidget {
 }
 
 class _NotifErrorBody extends StatelessWidget {
-  const _NotifErrorBody({required this.onRetry});
+  const _NotifErrorBody({required this.onRetry, required this.isLender});
 
   final VoidCallback onRetry;
+  final bool isLender;
 
   @override
   Widget build(BuildContext context) {
@@ -234,16 +278,13 @@ class _NotifErrorBody extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 20),
-            FilledButton.icon(
+            AppButton(
+              label: 'Try again',
+              icon: Icons.refresh_rounded,
+              tone: AppButtonTone.outline,
+              size: AppButtonSize.small,
+              expand: false,
               onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded, size: 16),
-              label: const Text('Retry'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.blue600,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppRadii.button),
-                ),
-              ),
             ),
           ],
         ),
@@ -274,9 +315,9 @@ class _EmptyNotifications extends StatelessWidget {
               decoration: BoxDecoration(
                 color: AppColors.blue50,
                 shape: BoxShape.circle,
-                border: Border.all(color: AppColors.blueLine, width: 1.5),
+                border: Border.all(color: AppColors.blue500, width: 1.5),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.notifications_none_rounded,
                 size: 32,
                 color: AppColors.blue600,
@@ -356,10 +397,15 @@ class _HintChip extends StatelessWidget {
 }
 
 class _NotificationTile extends StatelessWidget {
-  const _NotificationTile({required this.notification, required this.onTap});
+  const _NotificationTile({
+    required this.notification,
+    required this.onTap,
+    required this.isLender,
+  });
 
   final AppNotification notification;
   final VoidCallback onTap;
+  final bool isLender;
 
   @override
   Widget build(BuildContext context) {
@@ -430,7 +476,9 @@ class _NotificationTile extends StatelessWidget {
               border: Border.all(
                 color: notification.read
                     ? AppColors.line
-                    : const Color(0xFFB9C6E8),
+                    : isLender
+                    ? AppColors.blue500.withOpacity(0.55)
+                    : AppColors.line,
               ),
             ),
             child: Row(
@@ -457,8 +505,8 @@ class _NotificationTile extends StatelessWidget {
                               width: 7,
                               height: 7,
                               margin: const EdgeInsets.only(right: 6),
-                              decoration: const BoxDecoration(
-                                color: AppColors.blue600,
+                              decoration: BoxDecoration(
+                                color: AppColors.blue500,
                                 shape: BoxShape.circle,
                               ),
                             ),

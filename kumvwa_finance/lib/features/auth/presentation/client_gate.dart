@@ -1,9 +1,10 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:kumvwa_finance/core/network/api_client.dart';
 import 'package:kumvwa_finance/core/network/api_exception.dart';
+import 'package:kumvwa_finance/core/util/app_log.dart';
+import 'package:kumvwa_finance/features/auth/presentation/auth_controller.dart';
 import 'package:kumvwa_finance/features/clients/data/clients_repository.dart';
 import 'package:kumvwa_finance/features/onboarding/domain/registration_gate.dart';
 
@@ -25,7 +26,7 @@ class LenderStatus {
   /// tenant-terms sheet already shows the inviting lender's color.
   final String primaryColor;
 
-  /// Presigned logo URL — lender surfaces use it (avatars, headers, sheets).
+  /// Presigned logo URL, lender surfaces use it (avatars, headers, sheets).
   final String? logoUrl;
   final int? termsVersion; // null = no terms published → nothing to accept
   final bool termsAccepted;
@@ -35,7 +36,7 @@ class LenderStatus {
 
 /// Everything the post-login flow needs to decide which screen to show:
 /// the profile stepper, the platform terms gate, and per-lender terms
-/// nudges — one pair of calls instead of each screen refetching.
+/// nudges, one pair of calls instead of each screen refetching.
 class ClientGateState {
   const ClientGateState({
     required this.profileCompleted,
@@ -70,6 +71,10 @@ final clientGateProvider = FutureProvider.autoDispose<ClientGateState>((
   ref,
 ) async {
   final client = ref.watch(apiClientProvider);
+  final auth = ref.watch(authControllerProvider);
+  if (auth.status != AuthStatus.authenticated || auth.session == null) {
+    throw const ApiException('Sign in to continue.');
+  }
   try {
     final results = await Future.wait([
       client.getA('/clients/me'),
@@ -133,17 +138,17 @@ final clientGateProvider = FutureProvider.autoDispose<ClientGateState>((
   } on DioException catch (e) {
     final err = ApiException.fromDio(e);
     // The gate is the first thing a signed-in borrower sees, so a failure here
-    // blanks the whole app — log which call and which status caused it.
-    debugPrint(
+    // blanks the whole app, log which call and which status caused it.
+    debugLog(
       '[clientGate] GET ${e.requestOptions.path} failed: '
-      '${err.statusCode ?? e.type.name} — ${err.message}',
+      '${err.statusCode ?? e.type.name}: ${err.message}',
     );
     throw err;
   } catch (e, st) {
     // Anything else here is a parse failure: the request succeeded but the
     // payload is a shape this build does not expect. Without this the screen
     // would report it as an account-load failure with no way to tell them apart.
-    debugPrint('[clientGate] unexpected payload: $e\n$st');
-    throw ApiException('Unexpected response from the server — $e');
+    debugLog('[clientGate] unexpected payload', e, st);
+    throw ApiException('Unexpected response from the server: $e');
   }
 });

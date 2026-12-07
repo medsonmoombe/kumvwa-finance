@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:kumvwa_finance/core/navigation/back.dart';
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
 import 'package:kumvwa_finance/core/theme/app_effects.dart';
 import 'package:kumvwa_finance/core/theme/app_text.dart';
+import 'package:kumvwa_finance/core/widgets/app_button.dart';
 import 'package:kumvwa_finance/core/widgets/dome_header.dart';
 import 'package:kumvwa_finance/features/legal/data/legal_documents_repository.dart';
 
@@ -15,8 +17,8 @@ import 'package:kumvwa_finance/features/legal/data/legal_documents_repository.da
 /// wall of text: the masthead is dropped (the header already names the document
 /// and its version), numbered sections get a heading, and every other block is
 /// reflowed so paragraphs soft-wrap to the device's width instead of breaking
-/// where the file happened to be wrapped. Only whitespace moves — no words are
-/// added, removed or reordered — so what a reader accepts is still exactly
+/// where the file happened to be wrapped. Only whitespace moves, no words are
+/// added, removed or reordered, so what a reader accepts is still exactly
 /// what was published.
 class LegalDocumentScreen extends ConsumerWidget {
   const LegalDocumentScreen({required this.kind, super.key});
@@ -29,31 +31,41 @@ class LegalDocumentScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppColors.card,
-      body: DomeScaffold(
-        backgroundColor: AppColors.card,
-        header: DomeHeader(
-          small: true,
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 40),
-          child: DomeTitle(
-            title: kind.title,
-            subtitle: 'Kumvwa Finance · Platform policy',
-            onBack: () => Navigator.of(context).maybePop(),
-          ),
-        ),
-        body: doc.when(
-          loading: () => const Center(
-            child: CircularProgressIndicator(
-              color: AppColors.blue600,
-              strokeWidth: 2,
+      body: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          DomeHeader(
+            small: true,
+            padding: EdgeInsets.fromLTRB(
+              18,
+              MediaQuery.paddingOf(context).top + 14,
+              18,
+              22,
+            ),
+            child: DomeTitle(
+              title: kind.title,
+              subtitle: 'Kumvwa Finance · Platform policy',
+              onBack: () => popOrGoHome(context),
             ),
           ),
-          error: (e, _) => _Error(
-            title: 'Could not load the ${kind.title.toLowerCase()}',
-            detail: '$e',
-            onRetry: () => ref.invalidate(legalDocumentProvider(kind)),
+          doc.when(
+            loading: () => const Padding(
+              padding: EdgeInsets.only(top: 80),
+              child: Center(
+                child: CircularProgressIndicator(
+                  color: AppColors.blue600,
+                  strokeWidth: 2,
+                ),
+              ),
+            ),
+            error: (e, _) => _Error(
+              title: 'Could not load the ${kind.title.toLowerCase()}',
+              detail: '$e',
+              onRetry: () => ref.invalidate(legalDocumentProvider(kind)),
+            ),
+            data: (d) => _DocumentBody(doc: d),
           ),
-          data: (d) => _DocumentBody(doc: d),
-        ),
+        ],
       ),
     );
   }
@@ -68,8 +80,16 @@ class _DocumentBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final blocks = _parseLegalBody(doc.body);
 
+    // Non-scrolling: the page itself scrolls, dome header included.
     return ListView(
-      padding: const EdgeInsets.fromLTRB(AppInsets.page, 18, AppInsets.page, 40),
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(
+        AppInsets.page,
+        18,
+        AppInsets.page,
+        40,
+      ),
       children: [
         _VersionCard(
           kind: doc.kind,
@@ -284,12 +304,12 @@ List<String> _reflow(Iterable<String> lines) {
 }
 
 /// True for the all-caps title line the API documents open with, e.g.
-/// "KUMVWA FINANCE — PLATFORM TERMS OF SERVICE".
+/// "KUMVWA FINANCE, PLATFORM TERMS OF SERVICE".
 bool _isMasthead(String firstLine) =>
     firstLine.toUpperCase().contains('KUMVWA FINANCE') &&
     !_hasLowercase.hasMatch(firstLine);
 
-/// A single all-caps line with no lowercase letters — a heading written without
+/// A single all-caps line with no lowercase letters, a heading written without
 /// a number.
 bool _isCapsHeading(String line) =>
     line.length > 3 && !_hasLowercase.hasMatch(line);
@@ -297,7 +317,11 @@ bool _isCapsHeading(String line) =>
 // ───────────────────────── error state ─────────────────────────
 
 class _Error extends StatelessWidget {
-  const _Error({required this.title, required this.detail, required this.onRetry});
+  const _Error({
+    required this.title,
+    required this.detail,
+    required this.onRetry,
+  });
 
   final String title;
   final String detail;
@@ -311,13 +335,23 @@ class _Error extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.cloud_off_rounded, size: 34, color: AppColors.muted),
+            const Icon(
+              Icons.cloud_off_rounded,
+              size: 34,
+              color: AppColors.muted,
+            ),
             const SizedBox(height: 12),
             Text(title, style: AppText.bodyStrong, textAlign: TextAlign.center),
             const SizedBox(height: 6),
             Text(detail, style: AppText.fine, textAlign: TextAlign.center),
             const SizedBox(height: 16),
-            FilledButton.tonal(onPressed: onRetry, child: const Text('Try again')),
+            AppButton(
+              label: 'Try again',
+              tone: AppButtonTone.outline,
+              size: AppButtonSize.small,
+              expand: false,
+              onPressed: onRetry,
+            ),
           ],
         ),
       ),

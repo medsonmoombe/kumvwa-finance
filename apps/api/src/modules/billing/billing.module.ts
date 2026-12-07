@@ -1,10 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AuditModule } from '../audit/audit.module';
-import {
-  AdminBillingController,
-  TenantBillingController,
-} from './billing.controllers';
+import { AdminBillingController, TenantBillingController } from './billing.controllers';
 import { BillingService } from './billing.service';
 
 @Module({

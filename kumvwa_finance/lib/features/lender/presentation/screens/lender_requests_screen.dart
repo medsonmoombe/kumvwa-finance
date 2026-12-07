@@ -8,8 +8,13 @@ import 'package:kumvwa_finance/core/theme/app_colors.dart';
 import 'package:kumvwa_finance/core/theme/app_effects.dart';
 import 'package:kumvwa_finance/core/theme/app_text.dart';
 import 'package:kumvwa_finance/core/utils/format.dart';
+import 'package:kumvwa_finance/core/widgets/app_card.dart';
+import 'package:kumvwa_finance/core/widgets/app_loader.dart';
 import 'package:kumvwa_finance/core/widgets/app_refresh.dart';
-import 'package:kumvwa_finance/core/widgets/dome_header.dart';
+import 'package:kumvwa_finance/core/widgets/app_sheet.dart';
+import 'package:kumvwa_finance/core/widgets/app_state.dart';
+import 'package:kumvwa_finance/core/widgets/icon_tile.dart';
+import 'package:kumvwa_finance/features/lender/presentation/widgets/lender_page_header.dart';
 
 class LenderRequestsScreen extends ConsumerStatefulWidget {
   const LenderRequestsScreen({super.key});
@@ -19,8 +24,7 @@ class LenderRequestsScreen extends ConsumerStatefulWidget {
       _LenderRequestsScreenState();
 }
 
-class _LenderRequestsScreenState
-    extends ConsumerState<LenderRequestsScreen> {
+class _LenderRequestsScreenState extends ConsumerState<LenderRequestsScreen> {
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
   String? _error;
@@ -71,10 +75,8 @@ class _LenderRequestsScreenState
           .read(apiClientProvider)
           .getA('/loan-requests/${request['id']}');
       if (!mounted) return;
-      await showModalBottomSheet<void>(
+      await showAppSheet<void>(
         context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
         builder: (_) => _RequestDetail(
           request: Map<String, dynamic>.from(response.data as Map),
         ),
@@ -92,98 +94,68 @@ class _LenderRequestsScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.bg,
-      body: SafeArea(
-        child: _buildBody(),
+      body: AppRefresh(
+        onRefresh: _load,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          children: [
+            LenderPageHeader(
+              eyebrow: 'Lender workspace',
+              title: 'Loan requests',
+              subtitle:
+                  'Review new loan applications · ${_items.length} awaiting review',
+            ),
+            ..._content(),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildBody() {
-    final dome = DomeHeader(
-      small: true,
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 44),
-      child: DomeTitle(
-        title: 'Loan requests',
-        subtitle: '${_items.length} awaiting review',
-      ),
-    );
-
+  List<Widget> _content() {
     if (_loading) {
-      return AppRefresh(
-        onRefresh: _load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          children: [
-            dome,
-            const Padding(
-              padding: EdgeInsets.only(top: 80),
-              child: Center(
-                child: CircularProgressIndicator(
-                  color: AppColors.blue600,
-                  strokeWidth: 2,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
+      return const [
+        SizedBox(height: 60),
+        Center(child: AppLoader(message: 'Loading requests…')),
+      ];
     }
 
     if (_error != null) {
-      return AppRefresh(
-        onRefresh: _load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          children: [
-            dome,
-            Padding(
-              padding: const EdgeInsets.all(32),
-              child: _Retry(message: _error!, onRetry: _load),
-            ),
-          ],
+      return [
+        AppStateView(
+          icon: Icons.cloud_off_rounded,
+          tone: TileTone.red,
+          title: 'Could not load requests',
+          message: _error,
+          actionLabel: 'Try again',
+          onAction: _load,
         ),
-      );
+      ];
     }
 
     if (_items.isEmpty) {
-      return AppRefresh(
-        onRefresh: _load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          children: [dome, const _Empty()],
+      return const [
+        AppStateView(
+          icon: Icons.assignment_turned_in_outlined,
+          title: 'All caught up',
+          message: 'No loan requests are waiting for review.',
         ),
-      );
+      ];
     }
 
-    return AppRefresh(
-      onRefresh: _load,
-      child: ListView.separated(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        itemCount: _items.length + 1,
-        separatorBuilder: (_, index) =>
-            index == 0 ? const SizedBox.shrink() : const SizedBox(height: 9),
-        itemBuilder: (_, index) {
-          if (index == 0) return dome;
-          final item = _items[index - 1];
-          return Padding(
-            padding: EdgeInsets.fromLTRB(
-              18,
-              index == 1 ? 16 : 0,
-              18,
-              index == _items.length ? 96 : 0,
-            ),
-            child: _RequestRow(
-              request: item,
-              onTap: () => _open(item),
-            ),
-          );
-        },
-      ),
-    );
+    return [
+      for (var i = 0; i < _items.length; i++)
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            AppInsets.page,
+            i == 0 ? 16 : 0,
+            AppInsets.page,
+            i == _items.length - 1 ? AppInsets.aboveNav : 9,
+          ),
+          child: _RequestRow(request: _items[i], onTap: () => _open(_items[i])),
+        ),
+    ];
   }
 }
 
@@ -196,75 +168,56 @@ class _RequestRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final amount = (request['amount'] as num?) ?? 0;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: AppColors.card,
-            borderRadius: BorderRadius.circular(AppRadii.card),
-            border: Border.all(color: AppColors.line2),
-            boxShadow: AppShadows.sh1,
+    return AppCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          IconTile(
+            tone: TileTone.amber,
+            size: 42,
+            squircle: true,
+            icon: Icons.person_outline_rounded,
           ),
-          child: Row(
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  request['clientName'] as String? ?? 'Borrower',
+                  style: AppText.rowTitle,
+                ),
+                const SizedBox(height: 2),
+                Text(request['phone'] as String? ?? '', style: AppText.rowSub),
+                const SizedBox(height: 5),
+                Text(
+                  '${request['termCount'] ?? 0} months'
+                  ' · ${request['purpose'] ?? 'Loan request'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.fine,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.blue50,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.person_rounded,
-                  color: AppColors.blue600,
-                ),
+              Text(
+                Fmt.money(amount),
+                style: AppText.rowAmount.copyWith(color: AppColors.goldInk),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      request['clientName'] as String? ?? 'Borrower',
-                      style: AppText.cardTitle,
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      request['phone'] as String? ?? '',
-                      style: AppText.fine,
-                    ),
-                    const SizedBox(height: 7),
-                    Text(
-                      '${request['termCount'] ?? 0} months'
-                      ' | ${request['purpose'] ?? 'Loan request'}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.fine,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(Fmt.money(amount), style: AppText.rowAmount),
-                  const SizedBox(height: 6),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    size: 19,
-                    color: AppColors.muted,
-                  ),
-                ],
+              const SizedBox(height: 6),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 19,
+                color: AppColors.muted,
               ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }
@@ -280,151 +233,88 @@ class _RequestDetail extends StatelessWidget {
     final profile = Map<String, dynamic>.from(
       request['clientProfile'] as Map? ?? const {},
     );
-    return Container(
-      height: MediaQuery.of(context).size.height * .82,
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-      decoration: const BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+    return AppSheet(
+      title: 'Request details',
+      subtitle: 'What this borrower is asking for',
+      scrollable: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: Container(
-              width: 42,
-              height: 4,
-              decoration: BoxDecoration(
-                color: AppColors.line2,
-                borderRadius: BorderRadius.circular(4),
-              ),
+          AppCard(
+            tone: TileTone.amber,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text('Amount requested', style: AppText.rowSub),
+                ),
+                Text(
+                  Fmt.money((request['amount'] as num?) ?? 0),
+                  style: AppText.amountLarge.copyWith(
+                    color: AppColors.goldInk,
+                    fontSize: 19,
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 20),
-          Text('Request details', style: AppText.sheetTitle),
-          const SizedBox(height: 18),
-          Expanded(
-            child: ListView(
+          const SizedBox(height: 16),
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: Column(
               children: [
-                _Detail(
+                KeyValueRow(
                   label: 'Borrower',
                   value: request['clientName'] as String? ?? '-',
                 ),
-                _Detail(
+                KeyValueRow(
                   label: 'Phone',
                   value: request['phone'] as String? ?? '-',
                 ),
-                _Detail(
-                  label: 'Requested amount',
-                  value: Fmt.money((request['amount'] as num?) ?? 0),
-                ),
-                _Detail(
+                KeyValueRow(
                   label: 'Repayment term',
                   value: '${request['termCount'] ?? 0} months',
                 ),
-                _Detail(
+                KeyValueRow(
                   label: 'Purpose',
                   value: request['purpose'] as String? ?? '-',
+                  showDivider: false,
                 ),
-                const SizedBox(height: 12),
-                Text('Borrower profile', style: AppText.cardTitle),
-                const SizedBox(height: 7),
-                _Detail(
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          const SectionHeader(title: 'Borrower profile'),
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: Column(
+              children: [
+                KeyValueRow(
                   label: 'Employment',
-                  value: profile['employmentStatus'] as String? ??
-                      'Not provided',
+                  value:
+                      profile['employmentStatus'] as String? ?? 'Not provided',
                 ),
-                _Detail(
+                KeyValueRow(
                   label: 'Income band',
                   value: profile['incomeBand'] as String? ?? 'Not provided',
                 ),
-                _Detail(
+                KeyValueRow(
                   label: 'Education',
-                  value:
-                      profile['educationLevel'] as String? ?? 'Not provided',
+                  value: profile['educationLevel'] as String? ?? 'Not provided',
                 ),
-                _Detail(
+                KeyValueRow(
                   label: 'Next of kin',
-                  value:
-                      profile['nextOfKinName'] as String? ?? 'Not provided',
+                  value: profile['nextOfKinName'] as String? ?? 'Not provided',
                 ),
-                _Detail(
+                KeyValueRow(
                   label: 'Kin phone',
-                  value:
-                      profile['nextOfKinPhone'] as String? ?? 'Not provided',
+                  value: profile['nextOfKinPhone'] as String? ?? 'Not provided',
+                  showDivider: false,
                 ),
               ],
             ),
           ),
         ],
       ),
-    );
-  }
-}
-
-class _Detail extends StatelessWidget {
-  const _Detail({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.bg,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        children: [
-          Expanded(child: Text(label, style: AppText.fine)),
-          const SizedBox(width: 12),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: AppText.paragraph.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Empty extends StatelessWidget {
-  const _Empty();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(28),
-      child: Text(
-        'No loan requests are waiting for review.',
-        textAlign: TextAlign.center,
-        style: AppText.paragraph.copyWith(color: AppColors.muted),
-      ),
-    );
-  }
-}
-
-class _Retry extends StatelessWidget {
-  const _Retry({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(message, style: AppText.paragraph),
-        const SizedBox(height: 12),
-        TextButton(onPressed: onRetry, child: const Text('Try again')),
-      ],
     );
   }
 }

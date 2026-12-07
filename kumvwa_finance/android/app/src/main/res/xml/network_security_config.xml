@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release policy: every byte of customer data travels over TLS.
+
+     The debug variant overrides this file (same resource name) with a
+     development-only exception for the emulator loopback, so a local API can
+     still be reached from `flutter run` without weakening a shipped build. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

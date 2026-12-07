@@ -1,7 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:kumvwa_finance/core/widgets/image_decode.dart';
 
 import 'package:kumvwa_finance/core/network/api_client.dart';
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
@@ -62,36 +67,72 @@ class _ProfileImagePickerState extends ConsumerState<ProfileImagePicker> {
       allowedExtensions: const ['jpg', 'jpeg', 'png'],
     );
     if (file == null || _busy) return;
-    final bytes = await file.readAsBytes();
-    final mime = file.extension?.toLowerCase() == 'png'
-        ? 'image/png'
-        : 'image/jpeg';
     setState(() => _busy = true);
     try {
+      final upload = await _prepareUpload(file);
       final api = ref.read(apiClientProvider);
       final created = await api.postA(
         '${widget.uploadBasePath}/upload-url',
-        data: {'kind': 'profile_image', 'mime': mime, 'size': bytes.length},
+        data: {
+          'kind': 'profile_image',
+          'mime': upload.mime,
+          'size': upload.bytes.length,
+        },
       );
       final data = Map<String, dynamic>.from(created.data as Map);
       final id = data['fileId'] as String;
       await Dio().put<void>(
         data['uploadUrl'] as String,
-        data: bytes,
-        options: Options(headers: {'Content-Type': mime}),
+        data: upload.bytes,
+        options: Options(headers: {'Content-Type': upload.mime}),
       );
       await api.postA('${widget.uploadBasePath}/$id/confirm');
-      final linked = await api.postA('${widget.uploadBasePath}/profile-image/$id');
+      final linked = await api.postA(
+        '${widget.uploadBasePath}/profile-image/$id',
+      );
       if (mounted) {
         setState(() {
           _imageUrl =
-              (linked.data as Map<String, dynamic>)['profileImageUrl'] as String?;
+              (linked.data as Map<String, dynamic>)['profileImageUrl']
+                  as String?;
           _busy = false;
         });
       }
     } catch (_) {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Downscales and re-encodes the picked photo before it leaves the phone.
+  ///
+  /// A modern camera writes 5–8 MB at ~4000 px, but this image is never drawn
+  /// larger than a profile header — 1024 px at quality 82 is visually identical
+  /// and roughly an order of magnitude smaller, on the borrower's data and on
+  /// the server. Falls back to the original bytes if the platform codec refuses
+  /// the file, so a pick can never dead-end.
+  Future<({Uint8List bytes, String mime})> _prepareUpload(
+    PlatformFile file,
+  ) async {
+    final path = file.path;
+    if (path != null) {
+      try {
+        final compressed = await FlutterImageCompress.compressWithFile(
+          path,
+          minWidth: 1024,
+          minHeight: 1024,
+          quality: 82,
+          format: CompressFormat.jpeg,
+        );
+        if (compressed != null && compressed.isNotEmpty) {
+          return (bytes: compressed, mime: 'image/jpeg');
+        }
+      } catch (_) {
+        // Unsupported codec, or the temp file went away, send the original.
+      }
+    }
+    final bytes = await file.readAsBytes();
+    final isPng = file.extension?.toLowerCase() == 'png';
+    return (bytes: bytes, mime: isPng ? 'image/png' : 'image/jpeg');
   }
 
   @override
@@ -128,6 +169,7 @@ class _ProfileImagePickerState extends ConsumerState<ProfileImagePicker> {
                       _imageUrl!,
                       width: widget.size,
                       height: widget.size,
+                      cacheWidth: decodeWidthFor(context, widget.size),
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) {
                         _refreshExpiredUrl();

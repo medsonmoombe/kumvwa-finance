@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kumvwa_finance/core/widgets/image_decode.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -6,16 +7,21 @@ import 'package:kumvwa_finance/core/network/api_client.dart';
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
 import 'package:kumvwa_finance/core/theme/app_effects.dart';
 import 'package:kumvwa_finance/core/theme/app_text.dart';
+import 'package:kumvwa_finance/core/widgets/app_badge.dart';
+import 'package:kumvwa_finance/core/widgets/app_card.dart';
+import 'package:kumvwa_finance/core/widgets/app_refresh.dart';
 import 'package:kumvwa_finance/core/widgets/danger_action_tile.dart';
-import 'package:kumvwa_finance/core/widgets/dome_header.dart';
+import 'package:kumvwa_finance/core/widgets/icon_tile.dart';
 import 'package:kumvwa_finance/core/widgets/profile_image_picker.dart';
 import 'package:kumvwa_finance/features/auth/presentation/auth_controller.dart';
+import 'package:kumvwa_finance/features/lender/presentation/widgets/lender_page_header.dart';
 
 class LenderProfileScreen extends ConsumerStatefulWidget {
   const LenderProfileScreen({super.key});
 
   @override
-  ConsumerState<LenderProfileScreen> createState() => _LenderProfileScreenState();
+  ConsumerState<LenderProfileScreen> createState() =>
+      _LenderProfileScreenState();
 }
 
 class _LenderProfileScreenState extends ConsumerState<LenderProfileScreen> {
@@ -39,7 +45,8 @@ class _LenderProfileScreenState extends ConsumerState<LenderProfileScreen> {
         setState(() {
           _tenantStatus = tenant['status'] as String?;
           _businessDescription = tenant['businessDescription'] as String?;
-          _logoUrl = (branding.data as Map<String, dynamic>)['logoUrl'] as String?;
+          _logoUrl =
+              (branding.data as Map<String, dynamic>)['logoUrl'] as String?;
         });
       }
     } catch (_) {
@@ -55,36 +62,30 @@ class _LenderProfileScreenState extends ConsumerState<LenderProfileScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.bg,
-      body: SafeArea(
-        child: RefreshIndicator(
-          color: AppColors.blue600,
-          onRefresh: _loadStatus,
-          child: ListView(
+      body: AppRefresh(
+        onRefresh: _loadStatus,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.zero,
           children: [
-            // Dome scrolls with content
-            DomeHeader(
-              small: true,
-              padding: const EdgeInsets.fromLTRB(18, 14, 18, 44),
-              child: DomeTitle(
-                title: 'Profile',
-                subtitle: name,
-              ),
+            LenderPageHeader(
+              eyebrow: 'Lender workspace',
+              title: 'Profile',
+              subtitle: 'Manage your organisation details and account settings',
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 96),
+              padding: const EdgeInsets.fromLTRB(
+                AppInsets.page,
+                18,
+                AppInsets.page,
+                AppInsets.aboveNav,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Org card
-                  Container(
+                  AppCard(
                     padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: AppColors.card,
-                      borderRadius: BorderRadius.circular(AppRadii.card),
-                      border: Border.all(color: AppColors.line),
-                      boxShadow: AppShadows.sh2,
-                    ),
+                    borderColor: AppColors.goldAccent.withValues(alpha: 0.45),
                     child: Row(
                       children: [
                         Container(
@@ -93,19 +94,26 @@ class _LenderProfileScreenState extends ConsumerState<LenderProfileScreen> {
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             gradient: AppGradients.brand,
-                            borderRadius: BorderRadius.circular(AppRadii.chooser),
+                            borderRadius: BorderRadius.circular(
+                              AppRadii.chooser,
+                            ),
                           ),
                           child: _logoUrl == null
                               ? Text(
                                   name.isNotEmpty ? name[0].toUpperCase() : 'O',
-                                  style: AppText.sheetTitle.copyWith(color: Colors.white),
+                                  style: AppText.sheetTitle.copyWith(
+                                    color: Colors.white,
+                                  ),
                                 )
                               : ClipRRect(
-                                  borderRadius: BorderRadius.circular(AppRadii.chooser),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadii.chooser,
+                                  ),
                                   child: Image.network(
                                     _logoUrl!,
                                     width: 52,
                                     height: 52,
+                                    cacheWidth: decodeWidthFor(context, 52),
                                     fit: BoxFit.cover,
                                   ),
                                 ),
@@ -121,15 +129,14 @@ class _LenderProfileScreenState extends ConsumerState<LenderProfileScreen> {
                             ],
                           ),
                         ),
+                        const SizedBox(width: 8),
                         _VerificationBadge(status: _tenantStatus),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
-
-                  // Info rows
-                  _InfoSection(
-                    title: 'Account',
+                  const SizedBox(height: 18),
+                  const SectionHeader(title: 'Account'),
+                  _InfoCard(
                     rows: [
                       _InfoRow(
                         icon: Icons.phone_rounded,
@@ -153,66 +160,41 @@ class _LenderProfileScreenState extends ConsumerState<LenderProfileScreen> {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 16),
-
-                  _InfoSection(
-                    title: 'Personal profile',
-                    rows: [
-                      Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Row(
-                          children: [
-                            ProfileImagePicker(
-                              name: name,
-                              imageUrl: session?.profileImageUrl,
-                              uploadBasePath: '/files',
-                              size: 54,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                'Tap your photo to update your personal profile image.',
-                                style: AppText.paragraph.copyWith(color: AppColors.muted),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Console nudge
-                  Container(
+                  const SizedBox(height: 18),
+                  const SectionHeader(title: 'Personal profile'),
+                  AppCard(
                     padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.blue50,
-                      borderRadius: BorderRadius.circular(AppRadii.card),
-                      border: Border.all(color: AppColors.blueLine),
-                    ),
                     child: Row(
                       children: [
-                        const Icon(Icons.info_outline_rounded,
-                            size: 18, color: AppColors.blue600),
-                        const SizedBox(width: 10),
+                        ProfileImagePicker(
+                          name: name,
+                          imageUrl: session?.profileImageUrl,
+                          uploadBasePath: '/files',
+                          size: 54,
+                        ),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            'Manage branding, staff access, loan products and full settings in the web console.',
-                            style: AppText.paragraph.copyWith(
-                              color: AppColors.blue600,
-                            ),
+                            'Tap your photo to update your personal profile '
+                            'image.',
+                            style: AppText.paragraph,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
-
-                  // Platform legal documents. Lender-facing for now: these are
-                  // the terms of the service the lender's business runs on, and
-                  // the privacy policy covering the data it processes here.
-                  _InfoSection(
-                    title: 'Legal',
+                  const SizedBox(height: 18),
+                  const NoticeBanner(
+                    tone: TileTone.amber,
+                    icon: Icons.open_in_browser_rounded,
+                    title: 'Manage in console',
+                    message:
+                        'Branding, staff access, loan products and full '
+                        'settings live in the Kumvwa web console.',
+                  ),
+                  const SizedBox(height: 18),
+                  const SectionHeader(title: 'Legal'),
+                  _InfoCard(
                     rows: [
                       _InfoRow(
                         icon: Icons.description_outlined,
@@ -228,14 +210,14 @@ class _LenderProfileScreenState extends ConsumerState<LenderProfileScreen> {
                     ],
                   ),
                   const SizedBox(height: 24),
-
                   // Same component the borrower profile uses, so signing out
                   // looks and behaves identically on both sides. The previous
                   // ghost button had no confirmation step at all. Navigation is
                   // left to the router, which redirects on the auth change.
                   DangerActionTile(
                     label: 'Sign out',
-                    description: 'Staff and lending tools are managed in Kumvwa Console.',
+                    description:
+                        'Staff and lending tools are managed in Kumvwa Console.',
                     onConfirm: () async {
                       await ref.read(authControllerProvider.notifier).logout();
                     },
@@ -244,7 +226,6 @@ class _LenderProfileScreenState extends ConsumerState<LenderProfileScreen> {
               ),
             ),
           ],
-        ),
         ),
       ),
     );
@@ -259,68 +240,26 @@ class _VerificationBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final active = status == 'active';
     final rejected = status == 'rejected' || status == 'suspended';
-    final color = active ? AppColors.green700 : rejected ? AppColors.red : AppColors.amber;
-    final background = active ? AppColors.green50 : rejected ? AppColors.red50 : AppColors.amber50;
-    final border = active ? AppColors.green500.withValues(alpha: 0.35) : rejected ? AppColors.redLine : AppColors.amberLine;
-    final label = active ? 'Active' : rejected ? (status == 'suspended' ? 'Suspended' : 'Rejected') : 'Pending';
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(AppRadii.pill),
-        border: Border.all(color: border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: AppText.chipLabel.copyWith(color: color),
-          ),
-        ],
-      ),
-    );
+    final (String label, BadgeVariant variant) = active
+        ? ('Active', BadgeVariant.green)
+        : rejected
+        ? (status == 'suspended' ? 'Suspended' : 'Rejected', BadgeVariant.red)
+        : ('Pending', BadgeVariant.amber);
+
+    return AppBadge(label, variant: variant);
   }
 }
 
-class _InfoSection extends StatelessWidget {
-  const _InfoSection({required this.title, required this.rows});
+class _InfoCard extends StatelessWidget {
+  const _InfoCard({required this.rows});
 
-  final String title;
   final List<Widget> rows;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.line),
-        boxShadow: AppShadows.sh1,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-            child: Text(
-              title.toUpperCase(),
-              style: AppText.eyebrowInk,
-            ),
-          ),
-          const Divider(height: 1, color: AppColors.line2),
-          ...rows,
-        ],
-      ),
+    return AppCard(
+      padding: EdgeInsets.zero,
+      child: Column(children: rows),
     );
   }
 }
@@ -349,7 +288,7 @@ class _InfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Widget content = multiline
+    final content = multiline
         ? Padding(
             padding: const EdgeInsets.fromLTRB(14, 11, 14, 14),
             child: Column(
@@ -359,7 +298,14 @@ class _InfoRow extends StatelessWidget {
                   children: [
                     Icon(icon, size: 16, color: AppColors.muted),
                     const SizedBox(width: 10),
-                    Text(label, style: AppText.rowSub),
+                    Flexible(
+                      child: Text(
+                        label,
+                        style: AppText.rowSub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 7),
@@ -374,25 +320,34 @@ class _InfoRow extends StatelessWidget {
             ),
           )
         : Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
                 Icon(icon, size: 16, color: AppColors.muted),
                 const SizedBox(width: 10),
-                Text(label, style: AppText.rowSub),
-                const Spacer(),
-                if (value != null)
+                Expanded(
+                  child: Text(
+                    label,
+                    style: AppText.rowSub,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (value != null) ...[
+                  const SizedBox(width: 10),
                   Flexible(
                     child: Text(
                       value!,
                       textAlign: TextAlign.right,
                       style: AppText.rowTitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  )
-                else if (onTap != null)
+                  ),
+                ] else if (onTap != null)
                   const Icon(
                     Icons.chevron_right_rounded,
-                    size: 16,
+                    size: 18,
                     color: AppColors.muted,
                   ),
               ],
@@ -402,15 +357,17 @@ class _InfoRow extends StatelessWidget {
     return Column(
       children: [
         if (onTap != null)
-          InkWell(
-            onTap: onTap,
-            borderRadius: showDivider
-                ? BorderRadius.zero
-                : const BorderRadius.only(
-                    bottomLeft: Radius.circular(AppRadii.card),
-                    bottomRight: Radius.circular(AppRadii.card),
-                  ),
-            child: content,
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: showDivider
+                  ? BorderRadius.zero
+                  : const BorderRadius.vertical(
+                      bottom: Radius.circular(AppRadii.card),
+                    ),
+              child: content,
+            ),
           )
         else
           content,

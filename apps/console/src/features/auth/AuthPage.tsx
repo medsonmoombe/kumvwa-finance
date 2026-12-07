@@ -1,233 +1,156 @@
-import { useEffect, useRef, useState } from 'react';
-import { FiArrowRight, FiEye, FiEyeOff, FiMonitor } from 'react-icons/fi';
+import { useState } from 'react';
+import { FiEye, FiEyeOff } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
 
-import { AUTH_GUTTER, AuthLayout, OtpInput } from '../../components/kit';
+import {
+  AuthButton,
+  AuthField,
+  AuthLayout,
+  AuthLink,
+  authInput,
+  authSub,
+  authTitle,
+} from '../../components/kit';
 import { ErrorBox } from '../../components/ui';
-import { apiError, deviceToken, setDeviceToken } from '../../lib/api';
+import { apiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { setPendingOtp } from './pending-otp';
 
-const inp =
-  'w-full h-8 rounded-[3px] border border-[#D9DDE3] px-2.5 text-[12.5px] text-ink outline-none transition-[border-color,box-shadow] placeholder:text-[#A6ADC0] focus:border-[#1A4FBF] focus:shadow-[0_0_0_2px_rgba(26,79,191,0.12)]';
-const lbl = 'mb-1 block text-[10.5px] font-semibold text-[#555]';
-const btn =
-  'flex w-full items-center justify-center gap-1.5 h-9 rounded-[3px] bg-[#1A4FBF] text-[11.5px] font-extrabold uppercase tracking-wide text-white transition-colors hover:bg-[#12378F] disabled:opacity-40';
-const sectionBand =
-  `flex flex-wrap items-center gap-2 ${AUTH_GUTTER} pb-3 mb-4 border-b border-[#ECECEC]`;
-
-type View = { k: 'login' } | { k: 'otp'; email: string; devCode: string };
-
-const BANNERS: Record<View['k'], { heading: React.ReactNode; sub: string; footerLabel: string; footerBody: string }> = {
-  login: {
-    heading: <>Run your entire<br />lending operation<br /><em className="not-italic text-[#7FE8AC]">from one desk.</em></>,
-    sub: "Clients, approvals, repayments and portfolio health. Built for Zambia's SACCOs, MFIs and licensed lenders.",
-    footerLabel: 'Secured by design',
-    footerBody: 'Two-factor sign-in · encrypted data · full audit trail',
-  },
-  otp: {
-    heading: <>Two factors.<br /><em className="not-italic text-[#7FE8AC]">Every sign-in.</em></>,
-    sub: 'A fresh code is emailed on every sign-in from a new device. Codes are single-use and expire in five minutes.',
-    footerLabel: 'Why this matters',
-    footerBody: 'Even a stolen password cannot open your loan book without your inbox.',
-  },
+const BANNER = {
+  title: (
+    <>
+      One console for
+      <br />
+      <span className="text-gold-200">your whole loan book.</span>
+    </>
+  ),
+  sub: "Clients, approvals, repayments and portfolio health in one place. Built for Zambia's SACCOs, MFIs and licensed lenders.",
 };
-
-const FOOTERS: Record<View['k'], string> = {
-  login: 'Two-factor sign-in · all attempts logged',
-  otp: 'Codes are single-use',
-};
-
-/** Shown when the API reports `otpFlow=disabled` — no 2FA language at all. */
-const LOGIN_BANNER_NO_2FA = {
-  ...BANNERS.login,
-  footerBody: 'Encrypted data · full audit trail',
-};
-const LOGIN_FOOTER_NO_2FA = 'All attempts logged';
 
 export function AuthPage() {
-  const { loginStage1, loginStage2, otpFlowEnabled } = useAuth();
+  const { loginStage1, otpFlowEnabled } = useAuth();
   const nav = useNavigate();
 
-  const [view, setView] = useState<View>({ k: 'login' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
-  const [remember, setRemember] = useState(true);
-  const [otp, setOtp] = useState('');
-  const [hasTrustedDevice, setHasTrustedDevice] = useState(!!deviceToken());
-
-  const [resendIn, setResendIn] = useState(0);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    if (resendIn <= 0) return;
-    timerRef.current = setTimeout(() => setResendIn((s) => s - 1), 1000);
-    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
-  }, [resendIn]);
-
-  const countdown = `${Math.floor(resendIn / 60)}:${String(resendIn % 60).padStart(2, '0')}`;
+  const [touched, setTouched] = useState({ email: false, password: false });
+  // Unchecked by default: trust tokens are 30-day credentials on a console that
+  // can approve and pay out loans, so opting in must be deliberate.
+  const [remember, setRemember] = useState(false);
 
   async function doLogin() {
-    setBusy(true); setError('');
+    setBusy(true);
+    setError('');
     try {
       const res = await loginStage1(email, password);
       if (res.needs2fa) {
-        setResendIn(58);
-        setView({ k: 'otp', email, devCode: res.devCode ?? '' });
+        // Step two lives on its own URL; the challenge is held in memory so the
+        // password never reaches browser history.
+        setPendingOtp({ email, password, devCode: res.devCode ?? '' });
+        nav('/verify-otp');
       } else if (res.error) {
         setError(res.error);
       } else {
         nav('/');
       }
-    } catch (e) { setError(apiError(e)); }
-    finally { setBusy(false); }
+    } catch (e) {
+      setError(apiError(e));
+    } finally {
+      setBusy(false);
+    }
   }
-
-  async function doOtp() {
-    setBusy(true); setError('');
-    const result = await loginStage2(otp, remember);
-    setBusy(false);
-    if (result) { setError(result); return; }
-    nav('/');
-  }
-
-  async function resendOtp() {
-    setResendIn(58);
-    try { await loginStage1(email, password); } catch { /* silent */ }
-  }
-
-  // With 2FA off, the OTP banner/footer never apply and the login copy drops
-  // every two-factor mention — the console never even hints at a code screen.
-  const banner = view.k === 'otp'
-    ? BANNERS.otp
-    : otpFlowEnabled
-      ? BANNERS.login
-      : LOGIN_BANNER_NO_2FA;
-  const footer = view.k === 'otp'
-    ? FOOTERS.otp
-    : otpFlowEnabled
-      ? FOOTERS.login
-      : LOGIN_FOOTER_NO_2FA;
 
   return (
-    <AuthLayout banner={banner} footer={footer}>
-      {error && <div className="mt-5 mb-0"><ErrorBox message={error} /></div>}
+    <AuthLayout banner={BANNER}>
+      <h1 className={authTitle}>Welcome back</h1>
+      <p className={authSub}>Sign in to your lending console.</p>
 
-      {/* ══ LOGIN ══ */}
-      {view.k === 'login' && (
-        <>
-          <h2 className="mt-5 font-display text-[20px] font-bold tracking-tight text-ink">Welcome back</h2>
-          <p className="mb-5 mt-1 text-[12px] text-[#888]">Sign in to the management console</p>
+      {error && (
+        <div className="mt-5">
+          <ErrorBox message={error} />
+        </div>
+      )}
 
-          <div className={sectionBand}>
-            <span className="text-[12px] font-bold text-[#1A4FBF]">×</span>
-            <span className="text-[9.5px] font-extrabold uppercase tracking-[0.08em] text-[#333]">Credentials</span>
-          </div>
+      <form
+        className="mt-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!email || !password) {
+            setTouched({ email: true, password: true });
+            return;
+          }
+          if (!busy) void doLogin();
+        }}
+      >
+        <AuthField
+          id="login-email"
+          label="Work email"
+          error={touched.email && !email ? 'Enter your work email' : ''}
+        >
+          <input
+            id="login-email"
+            className={authInput}
+            type="email"
+            value={email}
+            autoComplete="username"
+            autoFocus
+            onChange={(e) => setEmail(e.target.value)}
+            onBlur={() => setTouched((t) => ({ ...t, email: true }))}
+            placeholder="you@yourbusiness.zm"
+          />
+        </AuthField>
 
-          <div className="mb-3">
-            <label className={lbl}>Email address <em className="not-italic text-[#C62828]">*</em></label>
-            <input className={inp} type="email" value={email} autoComplete="username"
-              onChange={(e) => setEmail(e.target.value)} placeholder="you@yourbusiness.zm" />
-          </div>
-          <div className="mb-3">
-            <label className={lbl}>Password <em className="not-italic text-[#C62828]">*</em></label>
-            <div className="relative">
-              <input className={inp} type={showPw ? 'text' : 'password'} value={password}
-                autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
-              <button type="button" onClick={() => setShowPw(!showPw)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#888]">
-                {showPw ? <FiEyeOff size={14} /> : <FiEye size={14} />}
-              </button>
-            </div>
-          </div>
-          <div className={`mb-4 flex items-center ${otpFlowEnabled ? 'justify-between' : 'justify-end'}`}>
-            {otpFlowEnabled && (
-              <Cbx checked={remember} onChange={setRemember} label="Remember device 30d" />
-            )}
-            <button className="text-[11px] font-bold text-[#1A4FBF]" onClick={() => nav('/forgot-password')}>
-              Forgot password?
+        <AuthField
+          id="login-password"
+          label="Password"
+          error={touched.password && !password ? 'Enter your password' : ''}
+          right={<AuthLink onClick={() => nav('/forgot-password')}>Forgot password?</AuthLink>}
+        >
+          <div className="relative">
+            <input
+              id="login-password"
+              className={`${authInput} pr-11`}
+              type={showPw ? 'text' : 'password'}
+              value={password}
+              autoComplete="current-password"
+              onChange={(e) => setPassword(e.target.value)}
+              onBlur={() => setTouched((t) => ({ ...t, password: true }))}
+              placeholder="Your password"
+            />
+            <button
+              type="button"
+              aria-label={showPw ? 'Hide password' : 'Show password'}
+              onClick={() => setShowPw(!showPw)}
+              className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-[8px] text-ink-muted transition-colors hover:text-ink"
+            >
+              {showPw ? <FiEyeOff size={15} /> : <FiEye size={15} />}
             </button>
           </div>
-          {otpFlowEnabled && hasTrustedDevice && (
-            <div className="mb-3 flex items-center justify-between rounded-[3px] border border-[#B9C6E8] bg-[#EDF3FE] px-3 py-2">
-              <div className="flex items-center gap-2 text-[11px] text-[#1A4FBF]">
-                <FiMonitor size={13} />
-                <span>Trusted device — 2FA will be skipped</span>
-              </div>
-              <button
-                className="text-[10.5px] font-bold text-[#C62828] hover:underline"
-                onClick={() => { setDeviceToken(null); setHasTrustedDevice(false); }}
-              >
-                Remove trust
-              </button>
-            </div>
-          )}
-          <button className={btn} disabled={busy || !email || !password} onClick={doLogin}>
-            Sign In <FiArrowRight size={13} />
-          </button>
-          <p className="mt-4 text-center text-[11.5px] text-[#888]">
-            New to Kumvwa?{' '}
-            <b className="cursor-pointer text-[#1A4FBF]" onClick={() => nav('/register')}>Register your business</b>
-          </p>
-          {!otpFlowEnabled && (
-            <p className="mt-2 text-center text-[10.5px] text-[#888]">
-              Two-factor sign-in is temporarily off. You'll be signed in with your email and password.
-            </p>
-          )}
-        </>
-      )}
+        </AuthField>
 
-      {/* ══ OTP ══ */}
-      {view.k === 'otp' && (
-        <>
-          <h2 className="mt-5 font-display text-[20px] font-bold tracking-tight text-ink">Verify it's you</h2>
-          <p className="mb-5 mt-1 text-[12px] text-[#888]">
-            Code sent to <b className="text-ink">{view.email}</b> · single use · 5 min expiry
-          </p>
+        {otpFlowEnabled && (
+          <label className="mb-4 flex cursor-pointer items-center gap-2 text-[12px] text-ink-2">
+            <input
+              type="checkbox"
+              className="h-3.5 w-3.5 accent-[#2E63E6]"
+              checked={remember}
+              onChange={(e) => setRemember(e.target.checked)}
+            />
+            Trust this device for 30 days
+          </label>
+        )}
 
-          <div className={sectionBand}>
-            <span className="text-[12px] font-bold text-[#1A4FBF]">×</span>
-            <span className="text-[9.5px] font-extrabold uppercase tracking-[0.08em] text-[#333]">Verification Code</span>
-          </div>
+        <AuthButton label="Sign in" busy={busy} busyLabel="Signing in…" />
 
-          <OtpInput value={otp} onChange={setOtp} error={!!error} />
-          <div className="mb-3.5 flex items-center justify-between text-[10.5px]">
-            {resendIn > 0
-              ? <span className="font-bold text-[#1A4FBF]">Resend in {countdown}</span>
-              : <b className="cursor-pointer text-[#1A4FBF]" onClick={resendOtp}>Resend code</b>}
-            <b className="cursor-pointer text-[#1A4FBF]" onClick={() => { setView({ k: 'login' }); setError(''); }}>
-              Wrong email? Go back
-            </b>
-          </div>
-          <Cbx checked={remember} onChange={setRemember} label="Remember this device for 30 days" className="mb-4" />
-          <button className={btn} disabled={busy || otp.length < 6} onClick={doOtp}>
-            Verify and Sign In <FiArrowRight size={13} />
-          </button>
-          {view.devCode && <DevCode code={view.devCode} />}
-        </>
-      )}
+        <p className="mt-4 text-center text-[12.5px] text-ink-muted">
+          New to Kumvwa?{' '}
+          <AuthLink onClick={() => nav('/register')}>Register your business</AuthLink>
+        </p>
+      </form>
     </AuthLayout>
-  );
-}
-
-function Cbx({ checked, onChange, label, className = '' }: {
-  checked: boolean; onChange: (v: boolean) => void; label: string; className?: string;
-}) {
-  return (
-    <label className={`flex cursor-pointer items-center gap-1.5 text-[11px] text-[#555] ${className}`}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="accent-[#1A4FBF]" />
-      {label}
-    </label>
-  );
-}
-
-function DevCode({ code }: { code: string }) {
-  return (
-    <div className="mt-3 rounded-[3px] border border-dashed border-[#B9C6E8] bg-[#EDF3FE] px-3 py-2 text-[10.5px] text-[#1A4FBF]">
-      Dev environment — your code is <b>{code}</b>
-    </div>
   );
 }

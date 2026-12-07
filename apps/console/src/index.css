@@ -46,6 +46,15 @@ select {
   padding-right: 2rem;
 }
 
+/* scrollable but without a visible bar — the auth panes only ever use it when
+   a short window or a zoomed-in browser genuinely cannot fit the form */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* disabled inputs */
 input:disabled, select:disabled, textarea:disabled {
   @apply cursor-not-allowed bg-surface opacity-60;

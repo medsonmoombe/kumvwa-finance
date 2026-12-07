@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'package:kumvwa_finance/core/theme/app_theme.dart';
 import 'package:kumvwa_finance/core/widgets/dome_header.dart';
@@ -49,9 +48,7 @@ Future<void> _pumpDocument(
 }
 
 void main() {
-  setUpAll(() {
-    GoogleFonts.config.allowRuntimeFetching = false;
-  });
+  setUpAll(() {});
 
   // The DomeScaffold delegate used to hand the header a loose width, so the
   // gradient shrank to its title's natural width and left the right-hand side

@@ -4,13 +4,29 @@ import {
   Delete,
   Get,
   HttpCode,
+  Inject,
   Patch,
   Post,
   Param,
   Req,
+  Res,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
+
+import { ENV, type Env } from '../../config/env';
+import {
+  DEVICE_COOKIE,
+  REFRESH_COOKIE,
+  clearDeviceCookie,
+  clearRefreshCookie,
+  deviceCookie,
+  isConsoleClient,
+  assertTrustedOrigin,
+  readCookie,
+  refreshCookie,
+} from '../../common/http/auth-cookies';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/guards/public.decorator';
@@ -20,6 +36,7 @@ import { AuthService } from './auth.service';
 import {
   Set2faDto,
   ChangePasswordDto,
+  ClientSocialDto,
   ConsoleLoginDto,
   ConsoleVerifyDto,
   ForgotPasswordDto,
@@ -36,7 +53,29 @@ import {
 @Controller('auth')
 @AllowUnverifiedTenant()
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    @Inject(ENV) private readonly env: Env,
+  ) {}
+
+  /**
+   * Console responses carry the long-lived tokens in httpOnly cookies, never in
+   * the JSON body. Mobile clients have no cookie jar, so they still receive
+   * them in the body.
+   */
+  private withConsoleCookies(req: Request, res: Response, payload: unknown) {
+    if (!payload || typeof payload !== 'object') return payload;
+    const out: Record<string, unknown> = { ...(payload as Record<string, unknown>) };
+    if (typeof out.refreshToken === 'string') {
+      res.append('Set-Cookie', refreshCookie(this.env, out.refreshToken));
+      if (isConsoleClient(req)) delete out.refreshToken;
+    }
+    if (typeof out.deviceToken === 'string') {
+      res.append('Set-Cookie', deviceCookie(this.env, out.deviceToken));
+      if (isConsoleClient(req)) delete out.deviceToken;
+    }
+    return out;
+  }
 
   @Public() // the global JwtAuthGuard is deny-by-default; these routes predate any token
   @Post('otp/request')
@@ -68,6 +107,15 @@ export class AuthController {
     return this.auth.login(dto, req);
   }
 
+  /** Invited borrower signing up with Google/Apple (invite code required). */
+  @Public()
+  @Post('client/social')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  clientSocial(@Body() dto: ClientSocialDto, @Req() req: Request) {
+    return this.auth.clientSocialLogin(dto, req);
+  }
+
   @Public()
   @Get('console/config')
   consoleConfig() {
@@ -78,20 +126,28 @@ export class AuthController {
   @Post('console/login')
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  consoleLogin(@Body() dto: ConsoleLoginDto, @Req() req: Request) {
-    return this.auth.consoleLogin(
-      dto,
-      req,
-      req.headers['x-device-token'] as string | undefined,
-    );
+  async consoleLogin(
+    @Body() dto: ConsoleLoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const device =
+      (req.headers['x-device-token'] as string | undefined) ?? readCookie(req, DEVICE_COOKIE);
+    const result = await this.auth.consoleLogin(dto, req, device);
+    return this.withConsoleCookies(req, res, result);
   }
 
   @Public()
   @Post('console/verify-2fa')
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  consoleVerify2fa(@Body() dto: ConsoleVerifyDto, @Req() req: Request) {
-    return this.auth.consoleVerify2fa(dto, req);
+  async consoleVerify2fa(
+    @Body() dto: ConsoleVerifyDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.auth.consoleVerify2fa(dto, req);
+    return this.withConsoleCookies(req, res, result);
   }
 
   @Public()
@@ -99,7 +155,11 @@ export class AuthController {
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   lenderMobileLogin(@Body() dto: ConsoleLoginDto, @Req() req: Request) {
-    return this.auth.lenderMobileLogin(dto, req, req.headers['x-device-token'] as string | undefined);
+    return this.auth.lenderMobileLogin(
+      dto,
+      req,
+      req.headers['x-device-token'] as string | undefined,
+    );
   }
 
   @Public()
@@ -127,15 +187,37 @@ export class AuthController {
   @Public()
   @Post('refresh')
   @HttpCode(200)
-  refresh(@Body() dto: RefreshDto, @Req() req: Request) {
-    return this.auth.refresh(dto.refreshToken, req);
+  async refresh(
+    @Body() dto: RefreshDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    // The refresh cookie may be SameSite=None (console and API on different
+    // sites), so only the console's own origin may rotate a stored session.
+    assertTrustedOrigin(req, this.env.CORS_ORIGINS);
+    const token = dto.refreshToken?.trim() || readCookie(req, REFRESH_COOKIE);
+    if (!token) {
+      res.append('Set-Cookie', clearRefreshCookie(this.env));
+      throw new UnauthorizedException('No session to refresh');
+    }
+    const result = await this.auth.refresh(token, req);
+    return this.withConsoleCookies(req, res, result);
   }
 
   @Public()
   @Post('logout')
   @HttpCode(200)
-  logout(@Body() dto: LogoutDto, @Req() req: Request) {
-    return this.auth.logout(dto.refreshToken, req);
+  async logout(
+    @Body() dto: LogoutDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    assertTrustedOrigin(req, this.env.CORS_ORIGINS);
+    const token = dto.refreshToken?.trim() || readCookie(req, REFRESH_COOKIE);
+    res.append('Set-Cookie', clearRefreshCookie(this.env));
+    res.append('Set-Cookie', clearDeviceCookie(this.env));
+    if (!token) return { ok: true };
+    return this.auth.logout(token, req);
   }
 
   @Get('me')
@@ -150,8 +232,8 @@ export class AuthController {
 
   @Patch('2fa')
   @HttpCode(200)
-  set2fa(@Body() dto: Set2faDto, @CurrentUser() user: { sub: string }) {
-    return this.auth.set2fa(user.sub, dto.enabled);
+  set2fa(@Body() dto: Set2faDto, @Req() req: Request, @CurrentUser() user: { sub: string }) {
+    return this.auth.set2fa(user.sub, dto.enabled, dto.password, req);
   }
 
   @Get('devices')
@@ -160,11 +242,7 @@ export class AuthController {
   }
 
   @Delete('devices/:id')
-  revokeDevice(
-    @Param('id') id: string,
-    @Req() req: Request,
-    @CurrentUser() user: { sub: string },
-  ) {
+  revokeDevice(@Param('id') id: string, @Req() req: Request, @CurrentUser() user: { sub: string }) {
     return this.auth.revokeDevice(user.sub, id, req);
   }
 

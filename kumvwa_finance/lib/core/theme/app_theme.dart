@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:kumvwa_finance/core/theme/app_fonts.dart';
 
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
 import 'package:kumvwa_finance/core/theme/app_effects.dart';
@@ -29,13 +29,14 @@ class AppTheme {
     );
 
     final base = ThemeData(useMaterial3: true, colorScheme: scheme);
-    // Apply Inter as the global base — every widget that doesn't set an
-    // explicit style will render in Inter automatically.
-    final interBase = GoogleFonts.interTextTheme(base.textTheme);
+    // Apply Poppins as the global base — every widget that doesn't set an
+    // explicit style will render in Poppins automatically. This is what keeps
+    // the whole platform's type on the landing page's geometric voice.
+    final poppinsBase = AppFonts.textTheme(base.textTheme);
 
     return base.copyWith(
       scaffoldBackgroundColor: AppColors.bg,
-      textTheme: _textTheme(interBase),
+      textTheme: _textTheme(poppinsBase),
       appBarTheme: AppBarTheme(
         backgroundColor: AppColors.bg,
         surfaceTintColor: Colors.transparent,
@@ -163,7 +164,7 @@ class AppTheme {
       );
 
   static TextTheme _textTheme(TextTheme base) {
-    return base.copyWith(
+    final themed = base.copyWith(
       displaySmall: AppText.heroNumber,
       headlineMedium: AppText.amountLarge,
       headlineSmall: AppText.splashTitle,
@@ -175,5 +176,6 @@ class AppTheme {
       labelLarge: AppText.bodyStrong,
       labelSmall: AppText.caption,
     );
+    return themed;
   }
 }

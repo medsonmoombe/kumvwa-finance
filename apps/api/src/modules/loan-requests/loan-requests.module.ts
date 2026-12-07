@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AuditModule } from '../audit/audit.module';
+import { AuditTrailModule } from '../audit-trail/audit-trail.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { PlatformModule } from '../admin/platform.module';
@@ -15,6 +16,7 @@ import { LoanRequestsService } from './loan-requests.service';
 @Module({
   imports: [
     AuditModule,
+    AuditTrailModule,
     NotificationsModule,
     PlatformModule,
     PolicyModule,

@@ -7,10 +7,13 @@ import 'package:kumvwa_finance/core/network/api_exception.dart';
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
 import 'package:kumvwa_finance/core/theme/app_effects.dart';
 import 'package:kumvwa_finance/core/utils/format.dart';
+import 'package:kumvwa_finance/core/widgets/app_button.dart';
 import 'package:kumvwa_finance/core/widgets/client_dome_header.dart';
+import 'package:kumvwa_finance/core/widgets/illustration.dart';
 import 'package:kumvwa_finance/core/widgets/skeleton.dart';
 import 'package:kumvwa_finance/features/auth/presentation/auth_controller.dart';
 import 'package:kumvwa_finance/features/auth/presentation/client_gate.dart';
+import 'package:kumvwa_finance/features/clients/data/selected_lender_store.dart';
 import 'package:kumvwa_finance/features/loans/data/loan_requests_repository.dart';
 import 'package:kumvwa_finance/features/loans/data/loans_repository.dart';
 import 'package:kumvwa_finance/features/loans/domain/loan.dart';
@@ -36,84 +39,152 @@ class _ClientLoanHistoryScreenState
     final clientId = ref.watch(authControllerProvider).session?.userId ?? '';
     final loansAsync = ref.watch(clientLoansProvider);
     final requestsAsync = ref.watch(loanRequestsByClientProvider(clientId));
-    final lenders = ref.watch(clientGateProvider).valueOrNull?.lenders ?? const [];
+    final selectedLenderId = ref.watch(selectedLenderProvider);
+    final lenders =
+        ref.watch(clientGateProvider).valueOrNull?.lenders ?? const [];
     final logoByLenderId = {
       for (final lender in lenders) lender.tenantId: lender.logoUrl,
     };
 
+    String? selectedLenderName;
+    if (selectedLenderId != null) {
+      for (final lender in lenders) {
+        if (lender.tenantId == selectedLenderId) {
+          selectedLenderName = lender.name;
+          break;
+        }
+      }
+      for (final loan in loansAsync.valueOrNull ?? const <Loan>[]) {
+        if (loan.tenantId == selectedLenderId) {
+          selectedLenderName ??= loan.lenderName;
+          break;
+        }
+      }
+      for (final request
+          in requestsAsync.valueOrNull ?? const <LoanRequest>[]) {
+        if (request.lenderId == selectedLenderId) {
+          selectedLenderName ??= request.lenderName;
+          break;
+        }
+      }
+    }
+    final loanCount =
+        loansAsync.valueOrNull
+            ?.where(
+              (loan) =>
+                  loan.tenantId == selectedLenderId ||
+                  (loan.tenantId == null &&
+                      selectedLenderName != null &&
+                      loan.lenderName == selectedLenderName),
+            )
+            .length ??
+        0;
+    final requestCount =
+        requestsAsync.valueOrNull
+            ?.where((request) => request.lenderId == selectedLenderId)
+            .length ??
+        0;
+    final historySubtitle = selectedLenderId == null
+        ? 'Choose a lender to see its history'
+        : 'Viewing ${selectedLenderName ?? 'your lender'} · '
+              '$loanCount loans · $requestCount applications';
+
     return Scaffold(
       backgroundColor: AppColors.bg,
-      body: SafeArea(
-        child: RefreshIndicator(
-          color: AppColors.blue600,
-          onRefresh: () async {
-            ref.invalidate(clientLoansProvider);
-            ref.invalidate(loanRequestsByClientProvider(clientId));
-          },
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.zero,
-            children: [
-              // Dome scrolls with content
-              ClientDomeHeader(
-                title: 'History',
-                subtitle: '${loansAsync.valueOrNull?.length ?? 0} loans · '
-                    '${requestsAsync.valueOrNull?.length ?? 0} applications',
-                bottom: Container(
-                  height: 44,
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(AppRadii.input),
-                  ),
-                  child: Row(
-                    children: [
-                      _SegBtn(
-                        label: 'Loans',
-                        active: _tab == 0,
-                        onTap: () => setState(() => _tab = 0),
-                        onDome: true,
-                      ),
-                      _SegBtn(
-                        label: 'Applications',
-                        active: _tab == 1,
-                        onTap: () => setState(() => _tab = 1),
-                        onDome: true,
-                      ),
-                    ],
-                  ),
+      body: RefreshIndicator(
+        color: AppColors.blue500,
+        onRefresh: () async {
+          ref.invalidate(clientLoansProvider);
+          ref.invalidate(loanRequestsByClientProvider(clientId));
+        },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          children: [
+            // Dome scrolls with content
+            ClientDomeHeader(
+              title: 'History',
+              subtitle: historySubtitle,
+              bottom: Container(
+                height: 44,
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(AppRadii.input),
+                ),
+                child: Row(
+                  children: [
+                    _SegBtn(
+                      label: 'Loans',
+                      active: _tab == 0,
+                      onTap: () => setState(() => _tab = 0),
+                      onDome: true,
+                    ),
+                    _SegBtn(
+                      label: 'Applications',
+                      active: _tab == 1,
+                      onTap: () => setState(() => _tab = 1),
+                      onDome: true,
+                    ),
+                  ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 90),
-                child: _tab == 0
-                    ? loansAsync.when(
-                        loading: () => const Skeleton(width: double.infinity, height: 58, radius: 13),
-                        error: (e, _) => _ErrorHint(
-                          label: 'Could not load your loans',
-                          detail: describeApiError(e),
-                          onRetry: () => ref.invalidate(clientLoansProvider),
-                        ),
-                        data: (loans) => _LoansSection(
-                          loans: loans,
-                          logoByLenderId: logoByLenderId,
-                        ),
-                      )
-                    : requestsAsync.when(
-                        loading: () => const Skeleton(width: double.infinity, height: 134, radius: 15),
-                        error: (e, _) => _ErrorHint(
-                          label: 'Could not load your applications',
-                          detail: describeApiError(e),
-                          onRetry: () => ref.invalidate(loanRequestsByClientProvider(clientId)),
-                        ),
-                        data: (requests) => _ApplicationsSection(
-                          requests: requests,
-                          logoByLenderId: logoByLenderId,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 90),
+              child: selectedLenderId == null
+                  ? _NoLenderSelected(
+                      onChoose: () => context.push('/c/lenders'),
+                    )
+                  : _tab == 0
+                  ? loansAsync.when(
+                      loading: () => const Skeleton(
+                        width: double.infinity,
+                        height: 58,
+                        radius: 13,
+                      ),
+                      error: (e, _) => _ErrorHint(
+                        label: 'Could not load your loans',
+                        detail: describeApiError(e),
+                        onRetry: () => ref.invalidate(clientLoansProvider),
+                      ),
+                      data: (loans) => _LoansSection(
+                        loans: loans
+                            .where(
+                              (loan) =>
+                                  loan.tenantId == selectedLenderId ||
+                                  (loan.tenantId == null &&
+                                      selectedLenderName != null &&
+                                      loan.lenderName == selectedLenderName),
+                            )
+                            .toList(),
+                        logoByLenderId: logoByLenderId,
+                      ),
+                    )
+                  : requestsAsync.when(
+                      loading: () => const Skeleton(
+                        width: double.infinity,
+                        height: 134,
+                        radius: 15,
+                      ),
+                      error: (e, _) => _ErrorHint(
+                        label: 'Could not load your applications',
+                        detail: describeApiError(e),
+                        onRetry: () => ref.invalidate(
+                          loanRequestsByClientProvider(clientId),
                         ),
                       ),
-              ),
-            ],
-          ),
+                      data: (requests) => _ApplicationsSection(
+                        requests: requests
+                            .where(
+                              (request) => request.lenderId == selectedLenderId,
+                            )
+                            .toList(),
+                        logoByLenderId: logoByLenderId,
+                      ),
+                    ),
+            ),
+          ],
         ),
       ),
     );
@@ -121,6 +192,48 @@ class _ClientLoanHistoryScreenState
 }
 
 /// Segmented control button — matches HTML .seg button
+class _NoLenderSelected extends StatelessWidget {
+  const _NoLenderSelected({required this.onChoose});
+
+  final VoidCallback onChoose;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.fromLTRB(18, 22, 18, 18),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(15),
+      border: Border.all(color: AppColors.line),
+    ),
+    child: Column(
+      children: [
+        const Icon(
+          Icons.account_balance_rounded,
+          size: 26,
+          color: AppColors.blue600,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Choose a lender first',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'History and applications show the lender you select in My lenders.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 11.5, color: AppColors.muted, height: 1.4),
+        ),
+        const SizedBox(height: 14),
+        AppButton(label: 'Choose a lender', onPressed: onChoose, expand: false),
+      ],
+    ),
+  );
+}
+
 class _SegBtn extends StatelessWidget {
   const _SegBtn({
     required this.label,
@@ -143,9 +256,7 @@ class _SegBtn extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: active
-                ? (onDome
-                    ? Colors.white.withValues(alpha: 0.25)
-                    : Colors.white)
+                ? (onDome ? Colors.white.withValues(alpha: 0.25) : Colors.white)
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(AppRadii.xs),
             boxShadow: active && !onDome ? AppShadows.shSeg : null,
@@ -241,7 +352,7 @@ class _ApplicationsSection extends StatelessWidget {
         const SizedBox(height: 6),
         if (open.isEmpty)
           const _EmptyHint(
-            icon: Icons.send_outlined,
+            illustration: IllustrationAsset.application,
             text: 'No applications to show.',
           )
         else
@@ -293,7 +404,7 @@ class _Summary extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.blue50,
         borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: const Color(0xFFDCE7FB)),
+        border: Border.all(color: AppColors.blue500.withOpacity(0.35)),
       ),
       child: Row(
         children: [
@@ -332,7 +443,7 @@ class _SummaryCell extends StatelessWidget {
           style: const TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w800,
-            color: AppColors.blue900,
+            color: AppColors.ink,
           ),
         ),
       ],
@@ -411,8 +522,9 @@ class _Group extends StatelessWidget {
 }
 
 class _EmptyHint extends StatelessWidget {
-  const _EmptyHint({required this.icon, required this.text});
-  final IconData icon;
+  const _EmptyHint({this.icon, this.illustration, required this.text});
+  final IconData? icon;
+  final IllustrationAsset? illustration;
   final String text;
 
   @override
@@ -426,7 +538,15 @@ class _EmptyHint extends StatelessWidget {
     ),
     child: Column(
       children: [
-        Icon(icon, size: 24, color: AppColors.muted),
+        if (illustration != null)
+          Illustration(
+            illustration!,
+            width: 68,
+            height: 62,
+            semanticLabel: 'Loan application form',
+          )
+        else
+          Icon(icon, size: 24, color: AppColors.muted),
         const SizedBox(height: 8),
         Text(
           text,
@@ -511,7 +631,7 @@ Color _loanDotColor(LoanStatus status) => switch (status) {
 };
 
 List<Color> _loanGradient(LoanStatus status) => switch (status) {
-  LoanStatus.active => const [AppColors.blue500, AppColors.blue900],
+  LoanStatus.active => const [AppColors.blue500, AppColors.blue600],
   LoanStatus.overdue => const [AppColors.red, Color(0xFF9F2629)],
   LoanStatus.cleared => const [AppColors.green500, AppColors.green700],
 };

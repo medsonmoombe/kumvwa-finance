@@ -19,7 +19,15 @@ import { PlatformModule } from './platform.module';
 import { ReportsModule } from '../reports/reports.module';
 
 @Module({
-  imports: [AuthModule, AuditModule, FilesModule, NotificationsModule, PlatformModule, TermsModule, ReportsModule],
+  imports: [
+    AuthModule,
+    AuditModule,
+    FilesModule,
+    NotificationsModule,
+    PlatformModule,
+    TermsModule,
+    ReportsModule,
+  ],
   controllers: [
     AdminTenantsController,
     AdminPlatformController,
@@ -31,4 +39,3 @@ import { ReportsModule } from '../reports/reports.module';
   providers: [AdminService],
 })
 export class AdminModule {}
-

@@ -17,16 +17,17 @@ class ApiException implements Exception {
   /// break the moment the copy is edited.
   final String? code;
 
-  /// The client limit was reached: the caller has run out of paid client slots.
+  /// The client limit was reached: the lender's free clients are used up and no
+  /// monthly pass is live.
   ///
   /// Branch on the `code`, not the status. 402 only means "this lender is full"
-  /// *because* the API always pairs that status with this code — and screens
+  /// *because* the API always pairs that status with this code, and screens
   /// build specific, factual copy off this flag (a borrower is told to ask the
   /// lender for a place, not to go buy one). Keying off the bare status would
   /// let an unrelated future 402 inherit that claim.
   bool get isClientLimit => code == 'CLIENT_LIMIT';
 
-  /// The tenant's subscription is hard-blocked. Buying slots will not help.
+  /// The tenant's subscription is hard-blocked. Buying the pass will not help.
   bool get isBillingSuspended => code == 'BILLING_SUSPENDED';
 
   bool get isUnauthorized => statusCode == 401;
@@ -45,8 +46,10 @@ class ApiException implements Exception {
       final codeText = code is String && code.isNotEmpty ? code : null;
 
       if (raw is List && raw.isNotEmpty) {
+        // A list is a ValidationPipe diagnostic, not copy. The API also sends
+        // `fields` for inline hints; the headline stays generic.
         return ApiException(
-          raw.join('\n'),
+          'Please check the information you entered and try again.',
           statusCode: _status(status) ?? response?.statusCode,
           code: codeText,
         );
@@ -58,11 +61,11 @@ class ApiException implements Exception {
           code: codeText,
         );
       }
-      // A body with a `code` but no message is still actionable — the branch
+      // A body with a `code` but no message is still actionable, the branch
       // matters more than the wording.
       if (codeText != null) {
         return ApiException(
-          'Request failed (${response?.statusCode ?? 'unknown'})',
+          _messageForStatus(_status(status) ?? response?.statusCode),
           statusCode: _status(status) ?? response?.statusCode,
           code: codeText,
         );
@@ -73,9 +76,9 @@ class ApiException implements Exception {
       DioExceptionType.connectionTimeout ||
       DioExceptionType.sendTimeout ||
       DioExceptionType.receiveTimeout =>
-        'Request timed out. Check your connection and try again.',
+        'This is taking longer than expected. Check your connection and try again.',
       DioExceptionType.connectionError =>
-        'Cannot reach the server. Check your internet connection.',
+        'You appear to be offline. Check your connection and try again.',
       _ => 'Something went wrong. Please try again.',
     };
     return ApiException(fallback, statusCode: response?.statusCode);
@@ -83,21 +86,29 @@ class ApiException implements Exception {
 
   static int? _status(dynamic value) => value is num ? value.toInt() : null;
 
+  /// Generic, safe copy per status. The server's own message wins when it has
+  /// one; this only fills the gaps so a status code is never shown.
+  static String _messageForStatus(int? status) {
+    return switch (status) {
+      401 => 'Your session has expired. Please sign in again.',
+      403 => 'You do not have permission to do that.',
+      404 => 'We could not find that. It may have been removed.',
+      409 =>
+        'That action conflicts with the current state. Refresh and try again.',
+      429 => 'Too many attempts. Please wait a moment and try again.',
+      final s? when s >= 500 =>
+        'Something went wrong on our side. Please try again in a moment.',
+      _ => 'Something went wrong. Please try again.',
+    };
+  }
+
   @override
   String toString() => message;
 }
 
-/// One line naming *why* a screen could not load, for the error state itself.
-///
-/// The friendly headline ('Could not load your account') hides the only useful
-/// part — the status code and the server's own message, or the parse error when
-/// the response shape is what broke. Rendering it small and muted turns a
-/// screenshot of the app into a diagnosis instead of an unreproducible report.
+/// Copy for an error state: always safe to show, never a status code or a
+/// Dart exception string. Technical detail belongs in the logs, not the UI.
 String describeApiError(Object error) {
-  if (error is ApiException) {
-    return error.statusCode == null
-        ? error.message
-        : '${error.statusCode} · ${error.message}';
-  }
-  return error.toString();
+  if (error is ApiException) return error.message;
+  return 'Something went wrong. Please try again.';
 }

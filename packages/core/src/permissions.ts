@@ -20,7 +20,7 @@ export const PERMISSION_CATALOG = {
   ],
   Billing: [
     { key: 'billing.read', label: 'View billing and usage' },
-    { key: 'billing.manage', label: 'Buy client slots / manage billing' },
+    { key: 'billing.manage', label: 'Buy the client pass / manage billing' },
   ],
   Configuration: [
     { key: 'products.manage', label: 'Manage loan products' },
@@ -30,6 +30,8 @@ export const PERMISSION_CATALOG = {
   ],
   Administration: [
     { key: 'reports.view', label: 'View reports' },
+    { key: 'revenue.read', label: 'View platform revenue' },
+    { key: 'revenue.manage', label: 'Issue, void and settle platform invoices' },
     { key: 'audit.view', label: 'View audit log' },
     { key: 'staff.manage', label: 'Manage staff and roles' },
   ],

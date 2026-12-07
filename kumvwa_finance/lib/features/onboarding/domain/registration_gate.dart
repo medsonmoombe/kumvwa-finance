@@ -2,7 +2,7 @@ import 'package:kumvwa_finance/features/loans/domain/loan.dart';
 import 'package:kumvwa_finance/features/profile/domain/client_profile.dart';
 
 /// The fields the registration stepper requires, in the order the form asks
-/// for them. Mirrors `REGISTRATION_FIELDS` in the API's `clients.service.ts` —
+/// for them. Mirrors `REGISTRATION_FIELDS` in the API's `clients.service.ts`,
 /// the server is the authority, this list drives the app's own comparison and
 /// the labels the borrower sees.
 enum RegistrationField {
@@ -31,7 +31,7 @@ enum RegistrationField {
 
 /// What the app should do with a signed-in borrower.
 enum RegistrationGateAction {
-  /// Every required field is on file — the app is fully unlocked.
+  /// Every required field is on file, the app is fully unlocked.
   complete,
 
   /// Required fields are missing and no loan awaits repayment: bind the
@@ -62,7 +62,7 @@ class RegistrationDecision {
   bool get bindsToStepper =>
       action == RegistrationGateAction.completeRegistration;
 
-  /// True when the borrower may proceed but owes money — the home shows a
+  /// True when the borrower may proceed but owes money, the home shows a
   /// "finish your registration" card alongside the pay surface.
   bool get owesThenRegisters => action == RegistrationGateAction.clearLoanFirst;
 
@@ -76,7 +76,7 @@ bool hasPendingRepayment(Loan loan) => loan.outstanding > 0;
 /// Compares the borrower's registration info against the stepper's required
 /// fields and decides whether to bind them to it.
 ///
-/// The rule: a missing required field binds the borrower to the stepper —
+/// The rule: a missing required field binds the borrower to the stepper,
 /// UNLESS a loan is still awaiting repayment, in which case they get to clear
 /// the loan first and are bound to the stepper immediately after.
 RegistrationDecision evaluateRegistration({
@@ -105,8 +105,8 @@ RegistrationDecision evaluateRegistrationFrom({
       .toList();
 
   // A loan with an unpaid balance is the only thing that earns the borrower a
-  // pass through the gate. Both sources are honoured — the loans the app holds
-  // and the count the server reported — because either one alone can be stale.
+  // pass through the gate. Both sources are honoured, the loans the app holds
+  // and the count the server reported, because either one alone can be stale.
   final local = loans.where(hasPendingRepayment);
   final openCount = local.isNotEmpty ? local.length : openLoanCount;
   final openTotal = openTotalOutstanding > 0

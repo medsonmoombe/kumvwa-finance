@@ -11,11 +11,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 import { resolveS3Region, type Env } from '../../../config/env';
-import type {
-  StorageDriver,
-  StorageSelfTest,
-  StoredObject,
-} from './storage.interface';
+import type { StorageDriver, StorageSelfTest, StoredObject } from './storage.interface';
 
 export const PRESIGN_TTL_SEC = 900;
 
@@ -33,7 +29,7 @@ function maskKey(key: string): string {
 
 /**
  * Flattens an AWS SDK failure into one log line. The SDK buries the useful part
- * — Backblaze's `Code`/`Message` XML and the HTTP status — across `name`,
+ * — Backblaze's `Code`/`Message` XML and the HTTP status, across `name`,
  * `message`, `$metadata` and `cause`, so a bare `err` object prints as
  * `[object Object]` exactly when it matters most.
  */
@@ -51,7 +47,7 @@ export function describeS3Error(err: unknown): string {
   if (e.$metadata?.httpStatusCode) {
     parts.push(`HTTP ${e.$metadata.httpStatusCode}`);
   }
-  parts.push(`— ${e.message ?? 'no message'}`);
+  parts.push(`${e.message ?? 'no message'}`);
   if (e.cause?.code) parts.push(`[cause: ${e.cause.code}]`);
   return parts.join(' ');
 }
@@ -96,13 +92,9 @@ export class S3StorageDriver implements StorageDriver {
       await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
       this.logger.log(`Storage bucket "${this.bucket}" is reachable`);
     } catch (err) {
-      this.logger.warn(
-        `HeadBucket failed for "${this.bucket}": ${describeS3Error(err)}`,
-      );
+      this.logger.warn(`HeadBucket failed for "${this.bucket}": ${describeS3Error(err)}`);
       try {
-        await this.client.send(
-          new CreateBucketCommand({ Bucket: this.bucket }),
-        );
+        await this.client.send(new CreateBucketCommand({ Bucket: this.bucket }));
         this.logger.log(`Created storage bucket "${this.bucket}"`);
       } catch (createErr) {
         this.logger.warn(
@@ -115,7 +107,7 @@ export class S3StorageDriver implements StorageDriver {
     if (result.ok) {
       this.logger.log(
         `Storage self-test passed (${result.detail}). Uploads, downloads and ` +
-          'confirm() are all backed by a working credential — a browser upload ' +
+          'confirm() are all backed by a working credential: a browser upload ' +
           'that still fails is a client-side block (bucket CORS rules or a ' +
           'mixed-content http URL), not a credential or bucket problem.',
       );
@@ -158,9 +150,7 @@ export class S3StorageDriver implements StorageDriver {
     }
 
     try {
-      await this.client.send(
-        new DeleteObjectCommand({ Bucket: this.bucket, Key: PROBE_KEY }),
-      );
+      await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: PROBE_KEY }));
     } catch (err) {
       // Cleanup only — the probe already proved write+read.
       this.logger.warn(
@@ -204,11 +194,27 @@ export class S3StorageDriver implements StorageDriver {
     );
   }
 
-  async head(key: string): Promise<StoredObject | null> {
+  async readPrefix(key: string, bytes: number): Promise<Buffer | null> {
     try {
       const res = await this.client.send(
-        new HeadObjectCommand({ Bucket: this.bucket, Key: key }),
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Range: `bytes=0-${Math.max(bytes - 1, 0)}`,
+        }),
       );
+      if (!res.Body) return null;
+      const body = res.Body as { transformToByteArray(): Promise<Uint8Array> };
+      return Buffer.from(await body.transformToByteArray());
+    } catch (err) {
+      this.logger.warn(`GetObject(range) failed for "${key}": ${describeS3Error(err)}`);
+      return null;
+    }
+  }
+
+  async head(key: string): Promise<StoredObject | null> {
+    try {
+      const res = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
       return {
         size: res.ContentLength ?? 0,
         etag: (res.ETag ?? '').replaceAll('"', ''),
@@ -216,9 +222,7 @@ export class S3StorageDriver implements StorageDriver {
     } catch (err) {
       // A missing object and a rejected credential are the same `null` to the
       // caller. Log which one it was, or `confirm()` failures stay invisible.
-      this.logger.warn(
-        `HeadObject failed for "${key}": ${describeS3Error(err)}`,
-      );
+      this.logger.warn(`HeadObject failed for "${key}": ${describeS3Error(err)}`);
       return null;
     }
   }

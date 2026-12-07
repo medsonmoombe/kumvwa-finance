@@ -9,17 +9,19 @@ import 'package:kumvwa_finance/core/theme/app_colors.dart';
 import 'package:kumvwa_finance/core/theme/app_effects.dart';
 import 'package:kumvwa_finance/core/theme/app_text.dart';
 import 'package:kumvwa_finance/core/widgets/app_button.dart';
-import 'package:kumvwa_finance/core/widgets/app_text_field.dart';
-import 'package:kumvwa_finance/core/widgets/client_dome_header.dart';
+import 'package:kumvwa_finance/core/widgets/app_card.dart';
+import 'package:kumvwa_finance/core/widgets/app_field.dart';
+import 'package:kumvwa_finance/core/widgets/icon_tile.dart';
 import 'package:kumvwa_finance/features/clients/data/invite_repository.dart';
 import 'package:kumvwa_finance/features/clients/domain/client_invite.dart';
+import 'package:kumvwa_finance/features/lender/presentation/widgets/lender_page_header.dart';
 
 /// Lender-side client onboarding — the mobile equivalent of the console's
 /// "New client" dialog.
 ///
 /// Two steps on one screen: capture who the borrower is, then hand them a code.
 /// The invite is created server-side on submit, so the code shown afterwards is
-/// always one the API minted — nothing is generated on-device, and a failed
+/// always one the API minted, nothing is generated on-device, and a failed
 /// create never shows a code that would not resolve.
 class LenderInviteClientScreen extends ConsumerStatefulWidget {
   const LenderInviteClientScreen({super.key});
@@ -56,7 +58,7 @@ class _LenderInviteClientScreenState
   }
 
   /// Deliberately permissive: the API is the authority on email validity, and
-  /// the invite is delivered by email — there is no SMS channel yet — so this
+  /// the invite is delivered by email, there is no SMS channel yet, so this
   /// only guards against an obviously empty/typo'd address.
   static final _emailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
@@ -75,7 +77,9 @@ class _LenderInviteClientScreenState
       _capacityMessage = null;
     });
     try {
-      final invite = await ref.read(inviteRepositoryProvider).createInvite(
+      final invite = await ref
+          .read(inviteRepositoryProvider)
+          .createInvite(
             clientName: _nameCtrl.text,
             phone: _phoneCtrl.text,
             email: _emailCtrl.text,
@@ -112,89 +116,121 @@ class _LenderInviteClientScreenState
     final m = message.toLowerCase();
     return m.contains('client limit') ||
         m.contains('client places') ||
-        m.contains('client slot');
+        m.contains('free clients') ||
+        m.contains('unlimited clients');
   }
 
   void _reset() => setState(() {
-        _created = null;
-        _error = null;
-        _atCapacity = false;
-        _capacityMessage = null;
-        _nameCtrl.clear();
-        _phoneCtrl.clear();
-        _emailCtrl.clear();
-      });
+    _created = null;
+    _error = null;
+    _atCapacity = false;
+    _capacityMessage = null;
+    _nameCtrl.clear();
+    _phoneCtrl.clear();
+    _emailCtrl.clear();
+  });
 
   @override
   Widget build(BuildContext context) {
     final created = _created;
-    if (created != null) return _InviteCreated(invite: created, onAddAnother: _reset);
+    if (created != null) {
+      return _InviteCreated(invite: created, onAddAnother: _reset);
+    }
 
     return Scaffold(
       backgroundColor: AppColors.bg,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ClientDomeHeader(
-              title: 'Add a client',
-              subtitle: 'Send them a code to sign up',
-              onBack: _pop,
+      body: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          LenderPageHeader(
+            eyebrow: 'Clients',
+            title: 'Add a client',
+            subtitle: 'Send them a code to sign up',
+            onBack: _pop,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppInsets.page,
+              18,
+              AppInsets.page,
+              32,
             ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(18, 4, 18, 32),
-                children: [
-                  if (_atCapacity) ...[
-                    _CapacityNotice(message: _capacityMessage),
-                    const SizedBox(height: 14),
-                  ] else if (_error != null) ...[
-                    _ErrorNotice(message: _error!),
-                    const SizedBox(height: 14),
-                  ],
-                  AppTextField(
-                    label: 'Full name',
-                    controller: _nameCtrl,
-                    hint: 'e.g. Chileshe Mwape',
-                    textInputAction: TextInputAction.next,
-                    enabled: !_busy,
-                    onChanged: (_) => setState(() {}),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_atCapacity) ...[
+                  NoticeBanner(
+                    tone: TileTone.amber,
+                    icon: Icons.workspace_premium_outlined,
+                    title: 'No client places left',
+                    message:
+                        _capacityMessage ??
+                        'Your plan has no unused client places. Buy an extra '
+                            'place on the web console to invite more clients.',
                   ),
-                  const SizedBox(height: 14),
-                  _PhoneField(
-                    controller: _phoneCtrl,
-                    enabled: !_busy,
-                    onChanged: () => setState(() {}),
-                  ),
-                  const SizedBox(height: 14),
-                  AppTextField(
-                    label: 'Email address',
-                    controller: _emailCtrl,
-                    hint: 'e.g. mwansa@example.com',
-                    keyboardType: TextInputType.emailAddress,
-                    textInputAction: TextInputAction.done,
-                    enabled: !_busy,
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    'They will use this number to sign in. The invite is sent to '
-                    'their email — you can also share the code directly.',
-                    style: AppText.fine,
-                  ),
-                  const SizedBox(height: 20),
-                  AppButton(
-                    label: 'Create invite',
-                    icon: Icons.person_add_alt_1_rounded,
-                    busy: _busy,
-                    expand: true,
-                    onPressed: _canSubmit ? _submit : null,
-                  ),
+                  const SizedBox(height: 16),
+                ] else if (_error != null) ...[
+                  NoticeBanner(tone: TileTone.red, message: _error!),
+                  const SizedBox(height: 16),
                 ],
-              ),
+                AppField(
+                  label: 'Full name',
+                  icon: Icons.person_outline_rounded,
+                  controller: _nameCtrl,
+                  hint: 'e.g. Chileshe Mwape',
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  enabled: !_busy,
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 12),
+                AppField(
+                  label: 'Phone number',
+                  icon: Icons.phone_outlined,
+                  controller: _phoneCtrl,
+                  hint: 'e.g. 097 000 0000',
+                  keyboardType: TextInputType.phone,
+                  textInputAction: TextInputAction.next,
+                  enabled: !_busy,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s-]')),
+                  ],
+                  suffix: Text(
+                    '+260',
+                    style: AppText.fieldLabelSm.copyWith(
+                      color: AppColors.muted,
+                    ),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 12),
+                AppField(
+                  label: 'Email address',
+                  icon: Icons.mail_outline_rounded,
+                  controller: _emailCtrl,
+                  hint: 'e.g. mwansa@example.com',
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.done,
+                  enabled: !_busy,
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'They will use this number to sign in. The invite is sent '
+                  'to their email. You can also share the code directly.',
+                  style: AppText.fine,
+                ),
+                const SizedBox(height: 20),
+                AppButton(
+                  label: 'Create invite',
+                  icon: Icons.person_add_alt_1_rounded,
+                  busy: _busy,
+                  onPressed: _canSubmit ? _submit : null,
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -222,9 +258,9 @@ class _InviteCreated extends StatelessWidget {
   Future<void> _copy(BuildContext context) async {
     await Clipboard.setData(ClipboardData(text: invite.code));
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Invite code copied')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Invite code copied')));
     }
   }
 
@@ -233,7 +269,7 @@ class _InviteCreated extends StatelessWidget {
     final body = link == null || link.isEmpty
         ? 'Your invite code is ${invite.code}'
         : 'Join ${invite.businessName} on Kumvwa Finance. '
-            'Use invite code ${invite.code}: $link';
+              'Use invite code ${invite.code}: $link';
     await SharePlus.instance.share(ShareParams(text: body));
   }
 
@@ -255,78 +291,72 @@ class _InviteCreated extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.bg,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ClientDomeHeader(
-              title: 'Invite ready',
-              subtitle: 'Share the code with your client',
-              onBack: () => Navigator.of(context).maybePop(),
+      body: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          LenderPageHeader(
+            eyebrow: 'Clients',
+            title: 'Invite ready',
+            subtitle: 'Share the code with your client',
+            onBack: () => Navigator.of(context).maybePop(),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppInsets.page,
+              22,
+              AppInsets.page,
+              32,
             ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(18, 4, 18, 32),
-                children: [
-                  Center(
-                    child: Container(
-                      width: 74,
-                      height: 74,
-                      alignment: Alignment.center,
-                      decoration: const BoxDecoration(
-                        color: AppColors.green50,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.mark_email_read_rounded,
-                        size: 34,
-                        color: AppColors.green700,
-                      ),
-                    ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: IconTile(
+                    tone: TileTone.green,
+                    size: 74,
+                    icon: Icons.mark_email_read_rounded,
                   ),
-                  const SizedBox(height: 18),
-                  Text(
-                    invite.clientName,
-                    style: AppText.cardTitle.copyWith(fontSize: 18),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'has a place reserved. They complete their profile in the app.',
-                    style: AppText.paragraph.copyWith(color: AppColors.muted),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 22),
-                  _CodeBlock(code: invite.code, onCopy: () => _copy(context)),
-                  const SizedBox(height: 18),
-                  AppButton(
-                    label: 'Share invite',
-                    icon: Icons.ios_share_rounded,
-                    expand: true,
-                    onPressed: () => _share(),
-                  ),
-                  if ((invite.link ?? '').isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    AppButton(
-                      label: 'Open link',
-                      icon: Icons.open_in_new_rounded,
-                      tone: AppButtonTone.outline,
-                      expand: true,
-                      onPressed: () => _openLink(context),
-                    ),
-                  ],
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  invite.clientName,
+                  style: AppText.cardTitle,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'has a place reserved. They complete their profile in the '
+                  'app.',
+                  style: AppText.paragraph,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 22),
+                _CodeBlock(code: invite.code, onCopy: () => _copy(context)),
+                const SizedBox(height: 18),
+                AppButton(
+                  label: 'Share invite',
+                  icon: Icons.ios_share_rounded,
+                  onPressed: () => _share(),
+                ),
+                if ((invite.link ?? '').isNotEmpty) ...[
                   const SizedBox(height: 10),
                   AppButton(
-                    label: 'Invite another client',
-                    tone: AppButtonTone.ghost,
-                    expand: true,
-                    onPressed: onAddAnother,
+                    label: 'Open link',
+                    icon: Icons.open_in_new_rounded,
+                    tone: AppButtonTone.outline,
+                    onPressed: () => _openLink(context),
                   ),
                 ],
-              ),
+                const SizedBox(height: 10),
+                AppButton(
+                  label: 'Invite another client',
+                  tone: AppButtonTone.outline,
+                  onPressed: onAddAnother,
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -340,167 +370,34 @@ class _CodeBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return AppCard(
       onTap: onCopy,
-      borderRadius: BorderRadius.circular(AppRadii.card),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(AppRadii.card),
-          border: Border.all(color: AppColors.blueLine, width: 1.5),
-        ),
-        child: Column(
-          children: [
-            Text(
-              'INVITE CODE',
-              style: AppText.eyebrowInk,
-            ),
-            const SizedBox(height: 8),
-            // Wide tracking: an unspaced code is easy to misread aloud.
-            Text(
-              code,
-              textAlign: TextAlign.center,
-              style: AppText.heroNumber.copyWith(
-                fontSize: 30,
-                letterSpacing: 2,
-                color: AppColors.blue600,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(
-                  Icons.copy_rounded,
-                  size: 14,
-                  color: AppColors.muted,
-                ),
-                const SizedBox(width: 5),
-                Text('Tap to copy', style: AppText.fine),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Lender is out of paid client places.
-///
-/// This is a billing limit, not a validation error, so it is styled as an
-/// information panel with a route to billing rather than a red error. The fix
-/// requires money to change and only the console's billing page can take that,
-/// so the button says so honestly rather than routing to a screen that cannot
-/// act on it.
-class _CapacityNotice extends StatelessWidget {
-  const _CapacityNotice({this.message});
-
-  final String? message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.amber50,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.amberLine),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      borderColor: AppColors.goldAccent,
+      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+      child: Column(
         children: [
-          const Icon(
-            Icons.workspace_premium_outlined,
-            size: 20,
-            color: AppColors.amberInk,
-          ),
-          const SizedBox(width: 11),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'No client places left',
-                  style: AppText.rowTitle,
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  message ??
-                      'Your plan has no unused client places. Buy an extra '
-                          'place on the web console to invite more clients.',
-                  style: AppText.rowSub,
-                ),
-                const SizedBox(height: 9),
-                Text(
-                  'Billing is managed in the Kumvwa console.',
-                  style: AppText.fine,
-                ),
-              ],
+          Text('INVITE CODE', style: AppText.eyebrowInk),
+          const SizedBox(height: 8),
+          // Wide tracking: an unspaced code is easy to misread aloud.
+          Text(
+            code,
+            textAlign: TextAlign.center,
+            style: AppText.heroNumber.copyWith(
+              fontSize: 30,
+              letterSpacing: 2,
+              color: AppColors.goldInk,
             ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.copy_rounded, size: 14, color: AppColors.muted),
+              const SizedBox(width: 5),
+              Text('Tap to copy', style: AppText.fine),
+            ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ErrorNotice extends StatelessWidget {
-  const _ErrorNotice({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: AppColors.red50,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.redLine),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.error_outline_rounded,
-            size: 19,
-            color: AppColors.redInk,
-          ),
-          const SizedBox(width: 10),
-          Expanded(child: Text(message, style: AppText.rowSub)),
-        ],
-      ),
-    );
-  }
-}
-
-class _PhoneField extends StatelessWidget {
-  const _PhoneField({
-    required this.controller,
-    required this.enabled,
-    required this.onChanged,
-  });
-
-  final TextEditingController controller;
-  final bool enabled;
-  final VoidCallback onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppTextField(
-      label: 'Phone number',
-      controller: controller,
-      hint: 'e.g. 097 000 0000',
-      keyboardType: TextInputType.phone,
-      textInputAction: TextInputAction.done,
-      enabled: enabled,
-      onChanged: (_) => onChanged(),
-      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s-]'))],
-      suffixIcon: const Padding(
-        padding: EdgeInsets.only(right: 12),
-        child: Text('+260', style: TextStyle(fontSize: 13, color: AppColors.muted)),
       ),
     );
   }

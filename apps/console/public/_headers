@@ -1,0 +1,26 @@
+# Security headers for the console's static host (Netlify / Cloudflare Pages
+# syntax). Helmet already protects the API; the console is served by the CDN,
+# so the same protections have to be declared here.
+#
+# CSP notes:
+#  - style-src allows 'unsafe-inline' because React writes inline `style`
+#    attributes (bar heights, colours). Scripts stay strict: no inline JS.
+#  - connect-src allows https: because the API origin is set per environment
+#    (VITE_API_URL) and is not known at build time. Tighten to your API host.
+#  - frame-ancestors 'none' stops the console being framed for clickjacking.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Cross-Origin-Opener-Policy: same-origin
+
+# Hashed build assets are immutable.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The shell must revalidate so a deploy is picked up on the next load.
+/index.html
+  Cache-Control: no-cache

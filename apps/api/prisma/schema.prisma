@@ -150,8 +150,16 @@ enum TermsScope {
 enum PaymentPurpose {
   loan_repayment
   loan_disbursement
+  /// Paying the extension fee is what authorises a "pay interest & extend".
+  /// Kept separate from loan_repayment so the fee is collected before due
+  /// dates move and is never mistaken for principal.
+  loan_rollover
   client_slots
   invoice
+  /// A lender funding their own wallet from their registered mobile number.
+  wallet_topup
+  /// A lender withdrawing wallet funds to their verified settlement number.
+  wallet_withdrawal
   other
 }
 
@@ -165,6 +173,9 @@ enum PaymentProvider {
   airtel_money
   zamtel_kwacha
   card_psp
+  /// One aggregator rail for every Zambian mobile wallet (collections and
+  /// disbursements), so a single merchant balance and webhook contract.
+  lipila
   sandbox
 }
 
@@ -221,6 +232,14 @@ model Tenant {
   logoFileId        String?      @unique
   primaryColor      String?
   tagline           String?
+  // ── Wallet withdrawals ──
+  // The ONLY number lender funds may be paid out to. Deliberately separate
+  // from the owner's login number: a hijacked session must not be able to
+  // redirect a payout. Verified by an OTP round-trip, and changeable only
+  // after a cooling period.
+  settlementPhone           String?
+  settlementPhoneVerifiedAt DateTime?
+  settlementPhoneChangedAt  DateTime?
 
   users        User[]
   roles        Role[]
@@ -238,9 +257,14 @@ model Tenant {
   // ── M5: lending rules (versioned credit ladder) + per-client exceptions ──
   creditPolicy CreditPolicy?
   overrides    ClientLimitOverride[]
+  // What this lender requires before a borrower may apply to them.
+  profileRequirements LenderRequirement[]
+  requirementValues   ClientRequirementValue[]
   reviewEvents TenantReviewEvent[]
   subscription TenantSubscription?
   slotPurchases ClientSlotPurchase[]
+  invoices     SubscriptionInvoice[]
+  wallet       Wallet?
 }
 
 /// Immutable audit trail for a lender's registration review lifecycle.
@@ -333,9 +357,9 @@ model Client {
   address            String?
   // ── Profile stepper (first-login wizard) ──
   // Email is free-text from the stepper (not used for login yet — the OTP
-  // question for clients is still open). The rest is the rich profile the
-  // lender's KYC review consumes.
-  email              String?
+  // question for clients is still open). Unique: one person, one email, so an
+  // invite addressed to an existing email can never mint a second account.
+  email              String?           @unique
   // The NRC is a two-sided card: both faces are captured by the stepper and
   // both ride the same `nrc_photo` file kind (the kind describes the document,
   // not the side). Either side is optional on its own.
@@ -356,6 +380,7 @@ model Client {
 
   user         User?
   lenderLinks  ClientLenderLink[]
+  requirementValues ClientRequirementValue[]
   loans        Loan[]
   requests     LoanRequest[]
   creditChecks CreditCheck[]
@@ -383,6 +408,9 @@ model Invite {
   clientId    String? // linked when dedupe-match occurs
   clientName  String
   phone       String
+  /// Delivery address captured at creation. Resend reads THIS — never a
+  /// guess derived from the email outbox, which could belong to another lender.
+  email       String?
   status      InviteStatus @default(pending)
   createdBy   String // userId of lender
   expiresAt   DateTime
@@ -661,6 +689,50 @@ model AuditLog {
   @@index([entity, entityId])
   @@index([actorId, createdAt])
   @@index([tenantId, createdAt])
+  // The audit console filters by action ("who changed a plan this month").
+  @@index([action, createdAt])
+}
+
+/// Append-only, hash-chained business trail: one row per business fact, with
+/// the previous entry's hash mixed into this one's. Edits and deletions break
+/// the chain, which is what lets the trail settle a dispute. Deliberately
+/// separate from `AuditLog`, which stays the cheap fire-and-forget log.
+///
+/// Written inside the business transaction (see AuditTrailService.recordInTx),
+/// never updated or deleted (enforced by a Postgres trigger, see the
+/// 20261205120000_audit_trail migration).
+model AuditTrail {
+  id             String   @id @default(cuid())
+  tenantId       String? // null for platform-level streams
+  streamType     String // loan | loan_request | payment_intent | client | user | tenant
+  streamId       String
+  seq            Int // 1, 2, 3 within one (streamType, streamId)
+  action         String // loan.approved | repayment.credited | pii.revealed
+  actorType      String // user | client | system | provider_webhook
+  actorId        String?
+  // Snapshotted at write time: the trail must outlive the user row it names.
+  actorName      String?
+  actorRole      String?
+  reason         String? // required for overrides, reveals, reversals
+  before         Json?
+  after          Json?
+  amountMinor    BigInt?
+  currency       String?
+  refs           Json? // paymentIntentId, repaymentId, termsHash, ledger ids
+  ip             String?
+  userAgent      String?
+  requestId      String? // ties the entry to the API request log
+  idempotencyKey String?
+  occurredAt     DateTime @default(now())
+  prevHash       String // hash of the previous entry in this stream, or GENESIS
+  hash           String // sha256(prevHash + canonical JSON of this entry)
+
+  // Two writers cannot fork one stream's history.
+  @@unique([streamType, streamId, seq])
+  @@index([tenantId, occurredAt])
+  @@index([streamType, streamId])
+  @@index([actorId, occurredAt])
+  @@index([action, occurredAt])
 }
 
 model File {
@@ -781,6 +853,48 @@ model CreditPolicy {
   tenant Tenant @relation(fields: [tenantId], references: [id])
 }
 
+/// One row per field the lender requires before a borrower may apply.
+/// A lender with no rows gets the platform defaults (see
+/// `common/requirements/profile-requirements.ts`); once they save, their rows
+/// are the whole answer, so a switched-off field stays off.
+model LenderRequirement {
+  id        String   @id @default(cuid())
+  tenantId  String
+  field     String // a catalogue key, or a lender's own slug
+  required  Boolean  @default(true)
+  note      String? // the lender's own wording, shown to the borrower
+  /// Set for lender-defined fields: what the borrower is asked for.
+  label     String?
+  /// True when `field` is the lender's own slug, not a platform catalogue key.
+  custom    Boolean  @default(false)
+  /// How the borrower answers a custom field: text | number | date | yes_no | file
+  kind      String   @default("text")
+  sortOrder Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, field])
+  @@index([tenantId])
+}
+
+/// A borrower's answer to a lender's own requirement field. Scoped to the
+/// (client, tenant) pair: what lender B asked for is never visible to lender A.
+model ClientRequirementValue {
+  id        String   @id @default(cuid())
+  clientId  String
+  tenantId  String
+  field     String
+  value     String
+  updatedAt DateTime @updatedAt
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, tenantId, field])
+  @@index([tenantId])
+}
+
 // ── M5: audited per-client limit exception (console grant/revoke) ──
 model ClientLimitOverride {
   id          String   @id @default(cuid())
@@ -833,6 +947,11 @@ model PaymentIntent {
   status         PaymentStatus   @default(requires_action)
   idempotencyKey String          @unique
   providerRef    String? // PSP charge id
+  /// Rail fee for this movement, in ngwee. Passed through AT COST (Kumvwa
+  /// takes no margin) and disclosed to the lender and the borrower.
+  feeMinor       BigInt          @default(0)
+  /// The lender wallet this intent credits (top-up) or debits (payout leg).
+  walletId       String?
   failureReason  String?
   metadata       Json            @default("{}")
   expiresAt      DateTime?
@@ -865,6 +984,9 @@ model PaymentTransaction {
   intent PaymentIntent @relation(fields: [intentId], references: [id], onDelete: Cascade)
 
   @@index([intentId])
+  // Revenue reporting reads "platform accounts in this period" — one index
+  // covers the ledger sums behind the admin dashboard.
+  @@index([account, createdAt])
 }
 
 model PaymentWebhookEvent {
@@ -885,10 +1007,21 @@ model PaymentWebhookEvent {
 model Payout {
   id          String          @id @default(cuid())
   intentId    String?         @unique
+  /// Equals `loanId` while the payout is live; set to NULL on failure/expiry.
+  /// The unique index is the database-level "one live payout per loan"
+  /// guarantee — two concurrent approvals cannot pay a borrower twice.
+  activeKey   String?         @unique
   tenantId    String
-  clientId    String
-  loanId      String
+  /// Null for a wallet withdrawal — no borrower is involved.
+  clientId    String?
+  loanId      String?
+  /// Set when the payout is funded by a lender's wallet.
+  walletId    String?
+  /// loan_disbursement | wallet_withdrawal
+  kind        String          @default("loan_disbursement")
   amountMinor BigInt
+  /// Rail fee passed through at cost and debited alongside the amount.
+  feeMinor    BigInt          @default(0)
   provider    PaymentProvider
   phone       String
   status      PaymentStatus   @default(requires_action)
@@ -905,6 +1038,70 @@ model Payout {
   @@index([loanId])
 }
 
+// ───────────────── lender wallets ─────────────────
+// A lender funds their own book; the platform never pays a borrower out of
+// float it cannot attribute to a lender. `balanceMinor` is a CACHE of the
+// append-only `WalletEntry` sum (a drift job recomputes it) — never the source
+// of truth. `version` makes every write a compare-and-set, so two concurrent
+// debits cannot both spend the same ngwee.
+
+model Wallet {
+  id           String   @id @default(cuid())
+  tenantId     String   @unique
+  currency     String   @default("ZMW")
+  balanceMinor BigInt   @default(0)
+  version      Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant  Tenant        @relation(fields: [tenantId], references: [id])
+  entries WalletEntry[]
+  holds   WalletHold[]
+}
+
+/// Append-only wallet ledger. `balanceAfterMinor` is written in the same
+/// transaction as the movement, so a statement reads without replaying.
+model WalletEntry {
+  id                String   @id @default(cuid())
+  walletId          String
+  /// topup | withdrawal | loan_disbursement | rail_fee | refund | adjustment
+  type              String
+  direction         String // credit | debit
+  amountMinor       BigInt
+  balanceAfterMinor BigInt
+  intentId          String?
+  payoutId          String?
+  reference         String?
+  /// Replayed webhooks and retried settlements must not post twice.
+  idempotencyKey    String   @unique
+  metadata          Json     @default("{}")
+  createdAt         DateTime @default(now())
+
+  wallet Wallet @relation(fields: [walletId], references: [id])
+
+  @@index([walletId, createdAt])
+  @@index([intentId])
+}
+
+/// Funds reserved for an in-flight payout. `available = balance - open holds`,
+/// which is what every lending and withdrawal check reads.
+model WalletHold {
+  id          String    @id @default(cuid())
+  walletId    String
+  amountMinor BigInt
+  status      String    @default("open") // open | captured | released
+  reason      String    // loan_disbursement | wallet_withdrawal
+  intentId    String?
+  payoutId    String?
+  createdAt   DateTime  @default(now())
+  settledAt   DateTime?
+
+  wallet Wallet @relation(fields: [walletId], references: [id])
+
+  @@index([walletId, status])
+  @@index([intentId])
+}
+
 // ───────────────── billing: client slots ─────────────────
 // Free floor (default 3 clients) per lender; each additional client is a paid
 // monthly slot (default K100). Slots lapse after one month. Platform admins
@@ -917,6 +1114,8 @@ model BillingPlan {
   name                     String
   includedClients          Int      @default(3)
   pricePerExtraClientMinor BigInt
+  /// Flat monthly platform fee for the plan, in ngwee. 0 = no base fee.
+  basePriceMinor           BigInt   @default(0)
   interval                 String   @default("monthly")
   active                   Boolean  @default(true)
   isDefault                Boolean  @default(false)
@@ -925,6 +1124,7 @@ model BillingPlan {
   updatedAt                DateTime @updatedAt
 
   subscriptions TenantSubscription[]
+  invoices      SubscriptionInvoice[]
 }
 
 model TenantSubscription {
@@ -934,8 +1134,11 @@ model TenantSubscription {
   status                  String    @default("active") // active | past_due | grace | suspended | cancelled
   includedClientsOverride Int?
   priceOverrideMinor      BigInt?
+  // Client-pass marker (see @kumvwa/core/billing/capacity): >= 1 while the
+  // lender holds a live monthly pass, 0 when the trial/paywall applies. The
+  // column names predate the pass rule and are kept to avoid a migration.
   extraSlots              Int       @default(0)
-  slotsExpireAt           DateTime?
+  slotsExpireAt           DateTime? // pass expiry
   currentPeriodStart      DateTime?
   currentPeriodEnd        DateTime?
   promoNote               String?
@@ -966,6 +1169,44 @@ model ClientSlotPurchase {
   tenant Tenant @relation(fields: [tenantId], references: [id])
 
   @@index([tenantId, status])
+  @@index([status, createdAt])
+}
+
+/// One monthly platform bill for a lender: the plan's base fee plus whatever
+/// client slots were live in that period. Issued by the worker's billing job,
+/// settled through a normal `invoice` payment intent, and kept forever — the
+/// invoice row is the revenue record, the ledger line is the cash record.
+model SubscriptionInvoice {
+  id               String       @id @default(cuid())
+  /// Human reference, unique per lender per month: INV-2026-11-<tenant 6>.
+  number           String       @unique
+  tenantId         String
+  planId           String?
+  periodStart      DateTime
+  periodEnd        DateTime
+  baseAmountMinor  BigInt       @default(0)
+  slotAmountMinor  BigInt       @default(0)
+  totalMinor       BigInt
+  currency         String       @default("ZMW")
+  /// open | paid | past_due | void
+  status           String       @default("open")
+  dueAt            DateTime
+  paidAt           DateTime?
+  voidedAt         DateTime?
+  voidNote         String?
+  paymentIntentId  String?      @unique
+  /// Frozen breakdown: plan name, slot count, unit price at issue time.
+  lines            Json?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  tenant Tenant       @relation(fields: [tenantId], references: [id])
+  plan   BillingPlan? @relation(fields: [planId], references: [id])
+
+  /// Idempotent monthly issue: one invoice per lender per period.
+  @@unique([tenantId, periodStart])
+  @@index([status, dueAt])
+  @@index([periodStart])
 }
 
 model BillingEvent {

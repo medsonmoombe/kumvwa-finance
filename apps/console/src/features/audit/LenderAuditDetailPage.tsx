@@ -11,7 +11,9 @@ import type { LenderAuditEvent } from './LenderAuditPage';
 type LenderAuditEventWithDesc = LenderAuditEvent & { description: string | null };
 
 const SEV_COLOR: Record<string, 'green' | 'yellow' | 'red'> = {
-  info: 'green', warn: 'yellow', critical: 'red',
+  info: 'green',
+  warn: 'yellow',
+  critical: 'red',
 };
 
 const SEV_ICON: Record<string, ReactNode> = {
@@ -30,7 +32,7 @@ function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-start gap-3 border-b border-line-2 py-2.5 last:border-none">
       <span className="w-[130px] shrink-0 text-[11px] font-semibold text-ink-muted">{label}</span>
-      <span className="min-w-0 break-all text-[12px] font-medium text-ink">{value || '—'}</span>
+      <span className="min-w-0 break-all text-[12px] font-medium text-ink">{value || 'N/A'}</span>
     </div>
   );
 }
@@ -42,7 +44,8 @@ export function LenderAuditDetailPage() {
 
   useEffect(() => {
     if (!id) return;
-    api.get<LenderAuditEventWithDesc>(`/audit/${id}`)
+    api
+      .get<LenderAuditEventWithDesc>(`/audit/${id}`)
       .then((r) => setEvent(r.data))
       .catch(() => setError('Could not load audit event'));
   }, [id]);
@@ -75,7 +78,7 @@ export function LenderAuditDetailPage() {
           { label: 'Actor', value: event.actor },
           { label: 'Role', value: event.actorRole.replaceAll('_', ' ') },
           { label: 'Resource', value: event.resource },
-          { label: 'IP address', value: event.ip ?? '—' },
+          { label: 'IP address', value: event.ip ?? 'N/A' },
         ]}
       />
 
@@ -97,17 +100,17 @@ export function LenderAuditDetailPage() {
       <div className="grid grid-cols-1 items-start gap-3.5 lg:grid-cols-[1fr_360px]">
         {/* event details */}
         <div className="overflow-hidden rounded-card border border-line bg-white shadow-c1">
-          <div className="band"><span className="t">Event Details</span></div>
+          <div className="band">
+            <span className="t">Event Details</span>
+          </div>
           <div className="px-4 py-1">
-            {event.description && (
-              <Row label="Description" value={event.description} />
-            )}
+            {event.description && <Row label="Description" value={event.description} />}
             <Row label="Action" value={event.action} />
             <Row label="Resource" value={event.resource} />
-            <Row label="Resource ID" value={event.resourceId ?? '—'} />
+            <Row label="Resource ID" value={event.resourceId ?? 'N/A'} />
             <Row label="Actor" value={event.actor} />
             <Row label="Actor role" value={event.actorRole} />
-            <Row label="IP address" value={event.ip ?? '—'} />
+            <Row label="IP address" value={event.ip ?? 'N/A'} />
             <Row label="Timestamp" value={date(event.createdAt)} />
           </div>
         </div>
@@ -115,9 +118,11 @@ export function LenderAuditDetailPage() {
         {/* right rail */}
         <div className="space-y-3.5">
           <div className="overflow-hidden rounded-card border border-line bg-white shadow-c1">
-            <div className="band"><span className="t">Client</span></div>
+            <div className="band">
+              <span className="t">Client</span>
+            </div>
             <div className="px-4 py-1">
-              <Row label="User agent" value={event.userAgent ?? '—'} />
+              <Row label="User agent" value={event.userAgent ?? 'N/A'} />
             </div>
           </div>
 

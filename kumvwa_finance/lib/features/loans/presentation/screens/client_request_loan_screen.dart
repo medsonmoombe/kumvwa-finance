@@ -1,15 +1,27 @@
 import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 
+import 'package:kumvwa_finance/core/navigation/back.dart';
+import 'package:kumvwa_finance/core/network/api_client.dart';
 import 'package:kumvwa_finance/core/network/api_exception.dart';
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
 import 'package:kumvwa_finance/core/utils/format.dart';
-import 'package:kumvwa_finance/core/widgets/app_loader.dart';
+import 'package:kumvwa_finance/core/theme/app_effects.dart';
+import 'package:kumvwa_finance/core/theme/app_text.dart';
+import 'package:kumvwa_finance/core/widgets/app_button.dart';
+import 'package:kumvwa_finance/core/widgets/app_field.dart';
+import 'package:kumvwa_finance/core/widgets/app_note.dart';
+import 'package:kumvwa_finance/core/widgets/app_state.dart';
+import 'package:kumvwa_finance/core/widgets/client_dome_header.dart';
+import 'package:kumvwa_finance/core/widgets/icon_tile.dart';
 import 'package:kumvwa_finance/core/widgets/skeleton.dart';
 import 'package:kumvwa_finance/features/auth/presentation/auth_controller.dart';
+import 'package:kumvwa_finance/features/clients/data/clients_repository.dart';
+import 'package:kumvwa_finance/features/clients/data/selected_lender_store.dart';
+import 'package:kumvwa_finance/features/clients/domain/profile_requirements.dart';
 import 'package:kumvwa_finance/features/loans/data/loan_requests_repository.dart';
 
 /// A lender with its own resolved limit + product terms for THIS client.
@@ -26,20 +38,6 @@ class _LenderLimit {
     this.blockedReason,
   });
 
-  /// Fallback when a lender can't be resolved (e.g. not linked to the client).
-  const _LenderLimit.failed(String id, String name, String reason)
-    : this(
-        id: id,
-        name: name,
-        limitKwacha: 0,
-        tier: '',
-        maxTermMonths: 0,
-        ratePct: 0,
-        feePct: 0,
-        productMaxTerm: 12,
-        blockedReason: reason,
-      );
-
   final String id;
   final String name;
   final double limitKwacha;
@@ -53,39 +51,51 @@ class _LenderLimit {
   bool get blocked => blockedReason != null;
 }
 
-/// Resolves the per-lender limit + product terms in one round of calls. The
-/// ladder is computed server-side; the app only displays it.
-final _applyLimitsProvider = FutureProvider.autoDispose
-    .family<List<_LenderLimit>, String>((ref, clientId) async {
-      final lenders = await ref.watch(linkedLendersProvider(clientId).future);
-      final repo = ref.read(loanRequestsRepositoryProvider);
-      final out = <_LenderLimit>[];
-      for (final l in lenders) {
-        try {
-          final limit = await repo.creditLimit(clientId, lenderId: l.id);
-          final terms = await repo.productTerms(l.id);
-          out.add(
-            _LenderLimit(
-              id: l.id,
-              name: l.name,
-              limitKwacha: limit.limitKwacha,
-              tier: limit.tier,
-              maxTermMonths: limit.maxTermMonths,
-              blockedReason: limit.blockedReason,
-              ratePct: terms?.ratePct ?? 15,
-              feePct: terms?.feePct ?? 0,
-              productMaxTerm: terms?.maxTermMonths ?? 12,
-            ),
-          );
-        } on ApiException catch (e) {
-          out.add(_LenderLimit.failed(l.id, l.name, e.message));
-        } on DioException catch (e) {
-          out.add(
-            _LenderLimit.failed(l.id, l.name, ApiException.fromDio(e).message),
-          );
+/// Resolves the selected lender's limit and product terms. Applying is always
+/// scoped to one lender, so this never loads or displays another lender's
+/// figures.
+final _applyLimitProvider = FutureProvider.autoDispose
+    .family<_LenderLimit, ({String clientId, String lenderId})>((
+      ref,
+      key,
+    ) async {
+      final lenders = await ref.watch(
+        linkedLendersProvider(key.clientId).future,
+      );
+      ({String id, String name})? linked;
+      for (final lender in lenders) {
+        if (lender.id == key.lenderId) {
+          linked = lender;
+          break;
         }
       }
-      return out;
+      if (linked == null) {
+        throw const ApiException(
+          'This lender is no longer linked to your account. Choose another lender.',
+        );
+      }
+
+      final repo = ref.read(loanRequestsRepositoryProvider);
+      try {
+        final limit = await repo.creditLimit(
+          key.clientId,
+          lenderId: key.lenderId,
+        );
+        final terms = await repo.productTerms(key.lenderId);
+        return _LenderLimit(
+          id: key.lenderId,
+          name: linked.name,
+          limitKwacha: limit.limitKwacha,
+          tier: limit.tier,
+          maxTermMonths: limit.maxTermMonths,
+          blockedReason: limit.blockedReason,
+          ratePct: terms?.ratePct ?? 15,
+          feePct: terms?.feePct ?? 0,
+          productMaxTerm: terms?.maxTermMonths ?? 12,
+        );
+      } on DioException catch (e) {
+        throw ApiException.fromDio(e);
+      }
     });
 
 class ClientRequestLoanScreen extends ConsumerStatefulWidget {
@@ -101,7 +111,6 @@ class _ClientRequestLoanScreenState
   static const _minAmount = 100.0;
 
   final _purposeCtrl = TextEditingController();
-  String? _lenderId;
   double _amount = 1000;
   int _termMonths = 2;
   var _submitting = false;
@@ -119,15 +128,60 @@ class _ClientRequestLoanScreenState
     return cap < 1 ? 1 : cap;
   }
 
-  _LenderLimit? _selected(List<_LenderLimit> limits) {
-    final active = limits.where((l) => !l.blocked).toList();
-    if (_lenderId != null) {
-      for (final l in limits) {
-        if (l.id == _lenderId) return l;
+  /// Takes the borrower through every outstanding requirement for ONE lender.
+  /// The checklist exposes this as a single action; the internal split between
+  /// profile fields, identity and the lender's own fields stays in the app.
+  Future<void> _completeRequirements(LenderRequirements lender) async {
+    const wizardFields = {
+      'email',
+      'employment',
+      'education',
+      'income',
+      'next_of_kin',
+      'nrc_photo',
+    };
+    const identityFields = {'nrc', 'date_of_birth', 'address'};
+
+    Future<LenderRequirements> refresh() async {
+      ref.invalidate(borrowerRequirementsProvider);
+      ref.invalidate(clientMeProvider);
+      try {
+        final fresh = await ref.read(borrowerRequirementsProvider.future);
+        return fresh.forLender(lender.lenderId) ?? lender;
+      } catch (_) {
+        return lender;
       }
     }
-    if (active.isNotEmpty) return active.first;
-    return limits.isNotEmpty ? limits.first : null;
+
+    var current = lender;
+    var needed = current.missingFields.map((f) => f.field).toSet();
+
+    if (needed.any(wizardFields.contains)) {
+      await context.push('/c/register', extra: needed);
+      if (!mounted) return;
+      current = await refresh();
+      needed = current.missingFields.map((f) => f.field).toSet();
+    }
+
+    if (needed.any(identityFields.contains)) {
+      await context.push(
+        '/c/complete-profile',
+        extra: {'returnAfterSave': true},
+      );
+      if (!mounted) return;
+      current = await refresh();
+      needed = current.missingFields.map((f) => f.field).toSet();
+    }
+
+    if (current.missingFields.any((f) => f.custom)) {
+      final saved = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => _CustomRequirementSheet(lender: current),
+      );
+      if (saved == true) await refresh();
+    }
   }
 
   Future<void> _submit(WidgetRef ref, _LenderLimit lender) async {
@@ -183,17 +237,11 @@ class _ClientRequestLoanScreenState
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(ApiException.fromDio(e).message)));
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      final raw = e
-          .toString()
-          .replaceFirst(RegExp(r'^.*Exception: '), '')
-          .trim();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            raw.isEmpty ? 'Request failed. Please try again.' : raw,
-          ),
+        const SnackBar(
+          content: Text('Something went wrong. Please try again.'),
         ),
       );
     } finally {
@@ -205,326 +253,281 @@ class _ClientRequestLoanScreenState
   Widget build(BuildContext context) {
     final session = ref.watch(authControllerProvider).session;
     if (session == null) return const SizedBox.shrink();
-    final limitsAsync = ref.watch(_applyLimitsProvider(session.userId));
+    final lenderId = ref.watch(selectedLenderProvider);
+    if (lenderId == null) {
+      return Scaffold(
+        backgroundColor: AppColors.bg,
+        body: _frame(
+          AppStateView(
+            icon: Icons.account_balance_rounded,
+            title: 'Choose a lender first',
+            message:
+                'Select the lender you want in My lenders, then come back to apply.',
+            actionLabel: 'Choose a lender',
+            onAction: () => context.push('/c/lenders'),
+          ),
+          subtitle: 'Select a lender in My lenders first',
+        ),
+      );
+    }
+
+    final limitAsync = ref.watch(
+      _applyLimitProvider((clientId: session.userId, lenderId: lenderId)),
+    );
 
     return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new, size: 18),
-          onPressed: () => context.pop(),
-        ),
-      ),
-      body: SafeArea(
-        child: limitsAsync.when(
-          loading: () => const Padding(
-            padding: EdgeInsets.all(16),
+      backgroundColor: AppColors.bg,
+      body: limitAsync.when(
+        loading: () => _frame(
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 24),
             child: Column(
               children: [
-                Skeleton(width: double.infinity, height: 120, radius: 20),
+                Skeleton(width: double.infinity, height: 150, radius: 16),
                 SizedBox(height: 14),
                 Skeleton(width: double.infinity, height: 40, radius: 16),
                 SizedBox(height: 14),
-                Skeleton(width: double.infinity, height: 130, radius: 16),
+                Skeleton(width: double.infinity, height: 150, radius: 16),
                 SizedBox(height: 14),
-                Skeleton(width: double.infinity, height: 52, radius: 14),
+                Skeleton(width: double.infinity, height: 50, radius: 15),
               ],
             ),
           ),
-          error: (_, _) => Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('Could not load your lenders'),
-                const SizedBox(height: 12),
-                ElevatedButton(
-                  onPressed: () =>
-                      ref.invalidate(_applyLimitsProvider(session.userId)),
-                  child: const Text('Retry'),
-                ),
-              ],
-            ),
-          ),
-          data: (limits) => _buildForm(ref, limits),
         ),
+        error: (e, _) => _frame(
+          AppStateView(
+            icon: Icons.cloud_off_outlined,
+            title: 'Could not load this lender',
+            message: e is ApiException
+                ? e.message
+                : 'Check your connection and try again.',
+            tone: TileTone.red,
+            actionLabel: 'Choose another lender',
+            onAction: () => context.push('/c/lenders'),
+          ),
+        ),
+        data: (limit) => _buildForm(ref, limit),
       ),
     );
   }
 
-  Widget _buildForm(WidgetRef ref, List<_LenderLimit> limits) {
-    final active = limits.where((l) => !l.blocked).toList();
-    final selected = _selected(limits);
-    final hasLimit = selected != null && !selected.blocked;
+  /// Every state of this page shares one scroll frame: the dome is the first
+  /// item, so it scrolls away with the form instead of sitting pinned above it.
+  Widget _frame(Widget child, {String? subtitle}) => ListView(
+    physics: const AlwaysScrollableScrollPhysics(),
+    padding: EdgeInsets.zero,
+    children: [
+      ClientDomeHeader(
+        title: 'Apply for loan',
+        subtitle: subtitle ?? 'Set your amount and repayment period',
+        onBack: () => popOrGoHome(context),
+      ),
+      child,
+    ],
+  );
+
+  Widget _buildForm(WidgetRef ref, _LenderLimit selected) {
+    // The lender's own checklist. This is progressive: the borrower joins with
+    // a name and phone, and only sees each lender's requirements here, at the
+    // point of applying. The submit endpoint enforces the same list.
+    final requirements = ref
+        .watch(borrowerRequirementsProvider)
+        .valueOrNull
+        ?.forLender(selected.id);
+    final needsSetup = requirements != null && !requirements.readyToApply;
+    final hasLimit = !selected.blocked;
     final sliderMax = hasLimit && selected.limitKwacha >= _minAmount
         ? selected.limitKwacha
         : _minAmount * 2;
     final displayedMax = hasLimit ? selected.limitKwacha : _minAmount;
     final clampedAmount = _amount.clamp(_minAmount, sliderMax).toDouble();
-    final maxTerm = selected == null ? 1 : _maxTermFor(selected);
+    final maxTerm = _maxTermFor(selected);
     final clampedTerm = _termMonths > maxTerm ? maxTerm : _termMonths;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
-      children: [
-        Text(
-          'Apply for Loan',
-          style: GoogleFonts.poppins(
-            fontSize: 22,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.4,
-            color: AppColors.ink,
-          ),
-        ),
-        const SizedBox(height: 5),
-        if (selected != null && hasLimit) ...[
-          Text.rich(
-            TextSpan(
-              style: const TextStyle(fontSize: 12, color: AppColors.muted),
-              children: [
-                const TextSpan(text: 'Available limit: '),
+    return _frame(
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (hasLimit) ...[
+              Text.rich(
                 TextSpan(
-                  text: Fmt.money(selected.limitKwacha),
-                  style: const TextStyle(
-                    color: AppColors.blue600,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                if (selected.tier.isNotEmpty)
-                  TextSpan(
-                    text: '  ·  ${selected.tier}',
-                    style: const TextStyle(
-                      color: AppColors.green700,
-                      fontWeight: FontWeight.w700,
+                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                  children: [
+                    const TextSpan(text: 'Available limit: '),
+                    TextSpan(
+                      text: Fmt.money(selected.limitKwacha),
+                      style: const TextStyle(
+                        color: AppColors.blue600,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                  ),
+                    if (selected.tier.isNotEmpty)
+                      TextSpan(
+                        text: '  ·  ${selected.tier}',
+                        style: const TextStyle(
+                          color: AppColors.green700,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+
+            // ── amount hero + slider (banner holds the number; slider below) ──
+            const SizedBox(height: 16),
+            _AmountHero(
+              amount: clampedAmount,
+              min: _minAmount,
+              max: sliderMax,
+              displayMax: displayedMax,
+              enabled: hasLimit,
+              onChanged: (v) => setState(() {
+                _amount = (v / 10).roundToDouble() * 10;
+                if (_amount > sliderMax) _amount = sliderMax;
+                if (_amount < _minAmount) _amount = _minAmount;
+              }),
+            ),
+
+            // ── repayment period (capped by the tier + product) ──
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Repayment period', style: AppText.rowTitle),
+                Text(
+                  '$clampedTerm month${clampedTerm == 1 ? '' : 's'}',
+                  style: AppText.rowAmount,
+                ),
               ],
             ),
-          ),
-        ],
-
-        // ── lender picker: only when more than one applicable lender ──
-        if (active.length > 1) ...[
-          const SizedBox(height: 16),
-          const Text(
-            'Choose your lender',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: AppColors.muted,
+            SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                activeTrackColor: AppColors.blue500,
+                inactiveTrackColor: AppColors.line2,
+                thumbColor: AppColors.blue600,
+                overlayColor: AppColors.blue500.withValues(alpha: 0.12),
+                trackHeight: 5,
+              ),
+              child: Slider(
+                value: clampedTerm.toDouble(),
+                min: 1,
+                max: maxTerm.toDouble(),
+                divisions: maxTerm > 1 ? maxTerm - 1 : 1,
+                label: '$clampedTerm mo',
+                onChanged: hasLimit
+                    ? (v) => setState(() => _termMonths = v.round())
+                    : null,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          for (final l in limits)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _LenderCard(
-                lender: l,
-                selected: l.id == (selected?.id),
-                onTap: l.blocked
-                    ? null
-                    : () => setState(() {
-                        _lenderId = l.id;
-                        final cap = _maxTermFor(l);
-                        _amount = _amount
-                            .clamp(_minAmount, l.limitKwacha)
-                            .toDouble();
-                        _termMonths = _termMonths > cap ? cap : _termMonths;
-                      }),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('1 month', style: AppText.fine),
+                  Text('$maxTerm months', style: AppText.fine),
+                ],
               ),
             ),
-        ],
 
-        // ── amount hero + slider (banner holds the number; slider below) ──
-        const SizedBox(height: 16),
-        _AmountHero(
-          amount: clampedAmount,
-          min: _minAmount,
-          max: sliderMax,
-          displayMax: displayedMax,
-          enabled: hasLimit,
-          onChanged: (v) => setState(() {
-            _amount = (v / 10).roundToDouble() * 10;
-            if (_amount > sliderMax) _amount = sliderMax;
-            if (_amount < _minAmount) _amount = _minAmount;
-          }),
-        ),
-
-        // ── repayment period (capped by the tier + product) ──
-        const SizedBox(height: 12),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Repayment period',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: AppColors.ink,
-              ),
+            // ── live breakdown ──
+            const SizedBox(height: 16),
+            _Breakdown(
+              principal: clampedAmount,
+              ratePct: selected.ratePct,
+              feePct: selected.feePct,
+              termMonths: clampedTerm,
             ),
-            Text(
-              '$clampedTerm month${clampedTerm == 1 ? '' : 's'}',
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-                color: AppColors.blue600,
+
+            const SizedBox(height: 16),
+            AppField(
+              label: 'What is the loan for?',
+              controller: _purposeCtrl,
+              hint: 'e.g. Restock shop inventory',
+              icon: Icons.edit_note_rounded,
+              maxLines: 2,
+              enabled: !_submitting,
+            ),
+
+            if (selected.blocked) ...[
+              const SizedBox(height: 12),
+              AppNote(
+                child: Text(selected.blockedReason!, style: AppText.rowSub),
+              ),
+            ],
+            const SizedBox(height: 14),
+
+            if (needsSetup) ...[
+              _RequirementsChecklist(
+                // Keyed by lender: switching lenders rebuilds the checklist
+                // instead of reusing the previous lender's card.
+                key: ValueKey(requirements.lenderId),
+                lender: requirements,
+                onComplete: () => _completeRequirements(requirements),
+              ),
+              const SizedBox(height: 12),
+            ],
+
+            AppButton(
+              label: 'Submit application',
+              icon: Icons.arrow_forward_rounded,
+              busy: _submitting,
+              onPressed: (_submitting || selected.blocked || needsSetup)
+                  ? null
+                  : () => _submit(ref, selected),
+            ),
+
+            // ── approval process strip ──
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: AppColors.blue50,
+                borderRadius: BorderRadius.circular(AppRadii.card),
+                border: Border.all(color: AppColors.line2),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.verified_outlined,
+                        size: 13,
+                        color: AppColors.blue600,
+                      ),
+                      SizedBox(width: 5),
+                      Text(
+                        'APPROVAL PROCESS',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: .12,
+                          color: AppColors.blue600,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      _step(1, 'Submit', AppColors.blue600),
+                      const _StepArrow(),
+                      _step(2, 'Lender review', const Color(0xFF5B8DEF)),
+                      const _StepArrow(),
+                      _step(3, 'Loan active\n& repay', AppColors.green500),
+                    ],
+                  ),
+                ],
               ),
             ),
           ],
         ),
-        Slider(
-          value: clampedTerm.toDouble(),
-          min: 1,
-          max: maxTerm.toDouble(),
-          divisions: maxTerm > 1 ? maxTerm - 1 : 1,
-          label: '$clampedTerm mo',
-          activeColor: AppColors.blue600,
-          onChanged: hasLimit
-              ? (v) => setState(() => _termMonths = v.round())
-              : null,
-        ),
-
-        // ── live breakdown ──
-        const SizedBox(height: 16),
-        if (selected != null)
-          _Breakdown(
-            principal: clampedAmount,
-            ratePct: selected.ratePct,
-            feePct: selected.feePct,
-            termMonths: clampedTerm,
-          ),
-
-        const SizedBox(height: 16),
-        TextField(
-          controller: _purposeCtrl,
-          maxLines: 2,
-          enabled: !_submitting,
-          decoration: InputDecoration(
-            hintText: 'What is the loan for? e.g. Restock shop inventory',
-            filled: true,
-            fillColor: Colors.white,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 12,
-            ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(13),
-              borderSide: const BorderSide(color: AppColors.line),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(13),
-              borderSide: const BorderSide(color: AppColors.line),
-            ),
-          ),
-          style: const TextStyle(fontSize: 12.5),
-        ),
-
-        if (selected?.blocked ?? false) ...[
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.amber50,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFF3DCB3)),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.block_rounded,
-                  size: 17,
-                  color: Color(0xFFB26A00),
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    selected!.blockedReason!,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: Color(0xFF7A5200),
-                      height: 1.45,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: 14),
-
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.blue600,
-            minimumSize: const Size.fromHeight(52),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-          ),
-          onPressed: (_submitting || selected == null || selected.blocked)
-              ? null
-              : () => _submit(ref, selected),
-          child: _submitting
-              ? const ButtonSpinner()
-              : const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Submit Application',
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    SizedBox(width: 7),
-                    Icon(Icons.arrow_forward_rounded, size: 16),
-                  ],
-                ),
-        ),
-
-        // ── approval process strip ──
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.all(13),
-          decoration: BoxDecoration(
-            color: AppColors.blue50,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFDCE7FB)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
-                children: [
-                  Icon(
-                    Icons.verified_outlined,
-                    size: 13,
-                    color: AppColors.blue600,
-                  ),
-                  SizedBox(width: 5),
-                  Text(
-                    'APPROVAL PROCESS',
-                    style: TextStyle(
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: .12,
-                      color: AppColors.blue600,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  _step(1, 'Submit', AppColors.blue600),
-                  const _StepArrow(),
-                  _step(2, 'Lender review', const Color(0xFF5B8DEF)),
-                  const _StepArrow(),
-                  _step(3, 'Loan active\n& repay', AppColors.green500),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
+      ),
+      subtitle: 'Applying with ${selected.name}',
     );
   }
 
@@ -606,26 +609,15 @@ class _AmountHero extends StatelessWidget {
       children: [
         // ── gradient banner: the amount only ──
         Container(
-          padding: const EdgeInsets.fromLTRB(18, 22, 18, 20),
+          padding: const EdgeInsets.fromLTRB(18, 24, 18, 22),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [AppColors.blue600, AppColors.blue900],
-            ),
-            borderRadius: BorderRadius.circular(20),
+            gradient: AppGradients.navy,
+            borderRadius: BorderRadius.circular(AppRadii.card),
+            boxShadow: AppShadows.sh2,
           ),
           child: Column(
             children: [
-              const Text(
-                'SELECT LOAN AMOUNT',
-                style: TextStyle(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: .18,
-                  color: Color(0xFFAFC3EE),
-                ),
-              ),
+              const Text('SELECT LOAN AMOUNT', style: AppText.eyebrow),
               const SizedBox(height: 8),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -634,17 +626,15 @@ class _AmountHero extends StatelessWidget {
                 children: [
                   Text(
                     'K ',
-                    style: GoogleFonts.poppins(
+                    style: AppText.domeTitleSm.copyWith(
                       fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF9FB4E4),
+                      color: AppColors.goldAccent,
                     ),
                   ),
                   Text(
                     label.substring(2),
-                    style: GoogleFonts.poppins(
+                    style: AppText.heroNumber.copyWith(
                       fontSize: 44,
-                      fontWeight: FontWeight.w800,
                       color: Colors.white,
                       letterSpacing: -1.5,
                     ),
@@ -652,9 +642,9 @@ class _AmountHero extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Drag the slider below to adjust',
-                style: TextStyle(fontSize: 10.5, color: Color(0xFF8FA8DE)),
+                style: AppText.fine.copyWith(color: AppColors.onGradientSub),
               ),
             ],
           ),
@@ -665,10 +655,10 @@ class _AmountHero extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
-              activeTrackColor: AppColors.green500,
-              inactiveTrackColor: const Color(0xFFE3E8F2),
-              thumbColor: AppColors.green500,
-              overlayColor: AppColors.green500.withValues(alpha: .15),
+              activeTrackColor: AppColors.blue500,
+              inactiveTrackColor: AppColors.line2,
+              thumbColor: AppColors.blue600,
+              overlayColor: AppColors.blue500.withValues(alpha: .15),
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 13),
               trackHeight: 6,
             ),
@@ -687,22 +677,8 @@ class _AmountHero extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Min: ${Fmt.money(min)}',
-                style: const TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink2,
-                ),
-              ),
-              Text(
-                'Max: ${Fmt.money(displayMax)}',
-                style: const TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink2,
-                ),
-              ),
+              Text('Min: ${Fmt.money(min)}', style: AppText.fine),
+              Text('Max: ${Fmt.money(displayMax)}', style: AppText.fine),
             ],
           ),
         ),
@@ -711,121 +687,7 @@ class _AmountHero extends StatelessWidget {
   }
 }
 
-/// A lender choice with its own limit + tier (or the block reason).
-class _LenderCard extends StatelessWidget {
-  const _LenderCard({
-    required this.lender,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final _LenderLimit lender;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(11),
-        decoration: BoxDecoration(
-          color: selected ? const Color(0xFFF7F9FF) : Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: selected ? AppColors.blue600 : AppColors.line,
-            width: selected ? 1.5 : 1,
-          ),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: AppColors.blue600.withValues(alpha: .07),
-                    blurRadius: 10,
-                  ),
-                ]
-              : null,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: lender.blocked
-                      ? const [Color(0xFFB26A00), Color(0xFF8a5000)]
-                      : const [AppColors.blue500, AppColors.blue900],
-                ),
-                shape: BoxShape.circle,
-              ),
-              child: Text(
-                Fmt.initials(lender.name),
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    lender.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    lender.blocked
-                        ? lender.blockedReason!
-                        : '${Fmt.money(lender.limitKwacha)} limit'
-                              '${lender.tier.isEmpty ? '' : ' · ${lender.tier}'}',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: lender.blocked
-                          ? const Color(0xFFB26A00)
-                          : AppColors.muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              width: 19,
-              height: 19,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: selected ? AppColors.blue600 : Colors.transparent,
-                border: Border.all(
-                  color: selected ? AppColors.blue600 : const Color(0xFFC9D2E4),
-                  width: 2,
-                ),
-              ),
-              child: selected
-                  ? const Icon(
-                      Icons.check_rounded,
-                      size: 11,
-                      color: Colors.white,
-                    )
-                  : null,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Reconciles principal + interest + fee = total — the figure the client is
+/// Reconciles principal + interest + fee = total, the figure the client is
 /// committing to, shown before they tap submit.
 class _Breakdown extends StatelessWidget {
   const _Breakdown({
@@ -854,7 +716,7 @@ class _Breakdown extends StatelessWidget {
     Widget row(String label, String value, {bool total = false}) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
       decoration: BoxDecoration(
-        color: total ? AppColors.amber50 : Colors.white,
+        color: total ? AppColors.blue50 : Colors.white,
         border: total
             ? null
             : Border(bottom: BorderSide(color: Colors.grey.shade100)),
@@ -867,7 +729,7 @@ class _Breakdown extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               fontWeight: total ? FontWeight.w800 : FontWeight.w500,
-              color: total ? AppColors.amber : AppColors.ink2,
+              color: total ? AppColors.blue600 : AppColors.ink2,
             ),
           ),
           Text(
@@ -875,7 +737,7 @@ class _Breakdown extends StatelessWidget {
             style: TextStyle(
               fontSize: total ? 14 : 12,
               fontWeight: FontWeight.w700,
-              color: total ? AppColors.amber : AppColors.ink,
+              color: total ? AppColors.blue600 : AppColors.ink,
             ),
           ),
         ],
@@ -885,8 +747,9 @@ class _Breakdown extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.line),
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: Border.all(color: AppColors.line2),
+        boxShadow: AppShadows.sh1,
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -894,36 +757,377 @@ class _Breakdown extends StatelessWidget {
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
-            color: const Color(0xFFFFFCF5),
+            color: AppColors.blue50,
             child: const Row(
               children: [
                 Icon(
                   Icons.request_quote_rounded,
                   size: 12,
-                  color: AppColors.amber,
+                  color: AppColors.blue600,
                 ),
                 SizedBox(width: 5),
-                Text(
-                  'LOAN BREAKDOWN',
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: .14,
-                    color: AppColors.amber,
-                  ),
-                ),
+                Text('LOAN BREAKDOWN', style: AppText.eyebrowInk),
               ],
             ),
           ),
           row('Principal amount', Fmt.money(principal)),
-          row(
-            'Interest ($_rateLabel% · '
-            '$termMonths ${termMonths == 1 ? 'month' : 'months'})',
-            Fmt.money(interest),
-          ),
+          row('Interest ($_rateLabel%, one-off)', Fmt.money(interest)),
           row('Processing fee', Fmt.money(fee)),
           row('Total due at maturity', Fmt.money(total), total: true),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(15, 10, 15, 12),
+            child: Text(
+              '$_rateLabel% is charged once on the principal, so the '
+              '$termMonths-month term does not add interest.',
+              style: AppText.fine,
+            ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+/// The lender's apply-before checklist: the fields that are still missing,
+/// and ONE action that walks the borrower through them in order. The internal
+/// split between profile, identity and lender fields stays inside the app.
+class _RequirementsChecklist extends StatelessWidget {
+  const _RequirementsChecklist({
+    super.key,
+    required this.lender,
+    required this.onComplete,
+  });
+
+  final LenderRequirements lender;
+  final Future<void> Function() onComplete;
+
+  @override
+  Widget build(BuildContext context) {
+    final missing = lender.missingFields;
+
+    return AppNote(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${lender.lenderName} needs a few more details first',
+            style: AppText.rowTitle.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          for (final f in missing)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 5),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.radio_button_unchecked_rounded,
+                    size: 12,
+                    color: AppColors.muted,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      f.note == null || f.note!.isEmpty
+                          ? f.label
+                          : '${f.label}, ${f.note}',
+                      style: AppText.rowSub,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 10),
+          // A link, not a filled button: this sits inside a note the borrower
+          // is reading, so the action should not shout over the explanation.
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => onComplete(),
+              icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+              label: const Text('Complete your profile details'),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.blue600,
+                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Answers to a lender's OWN fields. The lender picks the answer type in the
+/// console (text, number, date, yes or no, or a file such as a payslip), so the
+/// borrower gets the right input instead of a blank text box.
+class _CustomRequirementSheet extends ConsumerStatefulWidget {
+  const _CustomRequirementSheet({required this.lender});
+
+  final LenderRequirements lender;
+
+  @override
+  ConsumerState<_CustomRequirementSheet> createState() =>
+      _CustomRequirementSheetState();
+}
+
+class _CustomRequirementSheetState
+    extends ConsumerState<_CustomRequirementSheet> {
+  late final List<LenderRequirementField> _fields = widget.lender.missingFields
+      .where((f) => f.custom)
+      .toList();
+
+  late final Map<String, TextEditingController> _ctrls = {
+    for (final f in _fields) f.field: TextEditingController(),
+  };
+
+  /// Answers for every kind that is not typed free text.
+  final Map<String, String> _values = {};
+  final Map<String, String> _fileNames = {};
+  String? _uploading;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    for (final c in _ctrls.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _pickDate(LenderRequirementField f) async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime(now.year - 20, now.month, now.day),
+      firstDate: DateTime(1940),
+      lastDate: now,
+    );
+    if (picked == null) return;
+    final iso =
+        '${picked.year.toString().padLeft(4, '0')}-'
+        '${picked.month.toString().padLeft(2, '0')}-'
+        '${picked.day.toString().padLeft(2, '0')}';
+    setState(() {
+      _values[f.field] = iso;
+      _ctrls[f.field]!.text = Fmt.date(picked);
+    });
+  }
+
+  Future<void> _pickFile(LenderRequirementField f) async {
+    final result = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
+    );
+    if (result.isEmpty) return;
+    final file = result.first;
+    setState(() {
+      _uploading = f.field;
+      _error = null;
+    });
+    try {
+      final bytes = await file.readAsBytes();
+      final mime = switch (file.extension?.toLowerCase()) {
+        'png' => 'image/png',
+        'pdf' => 'application/pdf',
+        _ => 'image/jpeg',
+      };
+      final api = ref.read(apiClientProvider);
+      final urlRes = await api.postA(
+        '/files/client/upload-url',
+        data: {'kind': 'kyc_document', 'mime': mime, 'size': bytes.length},
+      );
+      final data = urlRes.data as Map<String, dynamic>;
+      final fileId = data['fileId'] as String;
+      final uploadUrl = data['uploadUrl'] as String;
+      await Dio().put<void>(
+        uploadUrl,
+        data: bytes,
+        options: Options(
+          headers: {'Content-Type': mime, 'Content-Length': bytes.length},
+        ),
+      );
+      await api.postA('/files/client/$fileId/confirm');
+      setState(() {
+        _values[f.field] = fileId;
+        _fileNames[f.field] = file.name;
+        _uploading = null;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _uploading = null;
+          final data = e is DioException ? e.response?.data : null;
+          final serverMessage = data is Map && data['message'] is String
+              ? data['message'] as String
+              : null;
+          _error =
+              serverMessage ??
+              'Could not upload ${file.name}. Please try again.';
+        });
+      }
+    }
+  }
+
+  String _answerFor(LenderRequirementField f) =>
+      f.kind == 'text' || f.kind == 'number'
+      ? _ctrls[f.field]!.text.trim()
+      : (_values[f.field] ?? '').trim();
+
+  Future<void> _save() async {
+    if (_fields.any((f) => _answerFor(f).isEmpty)) {
+      setState(() => _error = 'Please fill in every field above.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(clientsRepositoryProvider)
+          .saveRequirementValues(
+            lenderId: widget.lender.lenderId,
+            values: {for (final f in _fields) f.field: _answerFor(f)},
+          );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e is ApiException
+            ? e.message
+            : 'Could not save. Please check your connection.';
+      });
+    }
+  }
+
+  Widget _fieldLabel(String text) => Text(
+    text,
+    style: AppText.rowSub.copyWith(
+      fontWeight: FontWeight.w600,
+      color: AppColors.ink2,
+    ),
+  );
+
+  Widget _field(LenderRequirementField f) {
+    switch (f.kind) {
+      case 'number':
+        return AppField(
+          label: f.label,
+          controller: _ctrls[f.field],
+          hint: f.note ?? 'Enter a number',
+          keyboardType: TextInputType.number,
+          enabled: !_saving,
+        );
+      case 'date':
+        return AppField(
+          label: f.label,
+          controller: _ctrls[f.field],
+          hint: f.note ?? 'Choose a date',
+          readOnly: true,
+          enabled: !_saving,
+          onTap: () => _pickDate(f),
+        );
+      case 'yes_no':
+        final value = _values[f.field];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _fieldLabel(f.label),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                for (final option in ['Yes', 'No'])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(option),
+                      selected: value == option,
+                      onSelected: _saving
+                          ? null
+                          : (_) => setState(() => _values[f.field] = option),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        );
+      case 'file':
+        final name = _fileNames[f.field];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _fieldLabel(f.label),
+            const SizedBox(height: 6),
+            OutlinedButton.icon(
+              onPressed: _saving || _uploading != null
+                  ? null
+                  : () => _pickFile(f),
+              icon: _uploading == f.field
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.attach_file_rounded, size: 16),
+              label: Text(name ?? (f.note ?? 'Choose a file')),
+            ),
+          ],
+        );
+      default:
+        return AppField(
+          label: f.label,
+          controller: _ctrls[f.field],
+          hint: f.note ?? 'Type your answer',
+          enabled: !_saving,
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '${widget.lender.lenderName} also needs',
+              style: AppText.rowTitle.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Only this lender sees what you enter here.',
+              style: AppText.fine,
+            ),
+            const SizedBox(height: 14),
+            for (final f in _fields) ...[_field(f), const SizedBox(height: 12)],
+            if (_error != null) ...[
+              Text(_error!, style: AppText.fine.copyWith(color: AppColors.red)),
+              const SizedBox(height: 8),
+            ],
+            AppButton(
+              label: 'Save details',
+              busy: _saving,
+              onPressed: _saving ? null : _save,
+            ),
+          ],
+        ),
       ),
     );
   }

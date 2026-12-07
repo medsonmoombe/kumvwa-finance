@@ -7,7 +7,7 @@ import 'package:kumvwa_finance/core/widgets/app_button.dart';
 import 'package:kumvwa_finance/core/widgets/app_card.dart';
 
 /// The mockup's completion mark: a 74dp disc whose border-radius is written
-/// `50% / 44% 44% 56% 56%` — a squircle-ish blob, not a circle.
+/// `50% / 44% 44% 56% 56%`, a squircle-ish blob, not a circle.
 ///
 /// The asymmetry is the point. A perfect circle reads as a generic "done" tick;
 /// this is the Kumvwa mark, and it appears at the end of every flow the user
@@ -25,7 +25,7 @@ class SuccessMark extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        gradient: AppGradients.dome,
+        gradient: AppGradients.navy,
         borderRadius: BorderRadius.only(
           topLeft: Radius.elliptical(size * 0.5, size * 0.44),
           topRight: Radius.elliptical(size * 0.5, size * 0.44),
@@ -50,7 +50,7 @@ class SuccessMark extends StatelessWidget {
   }
 }
 
-/// One confirmed step on a success screen — what happened, and to what.
+/// One confirmed step on a success screen, what happened, and to what.
 class SuccessCheckRow extends StatelessWidget {
   const SuccessCheckRow({
     super.key,
@@ -63,7 +63,7 @@ class SuccessCheckRow extends StatelessWidget {
   final String title;
   final String subtitle;
 
-  /// Overrides the check ring — a monogram, an institution glyph. A row that
+  /// Overrides the check ring, a monogram, an institution glyph. A row that
   /// confirms a payment TO someone should name them.
   final Widget? leading;
 

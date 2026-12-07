@@ -1,9 +1,4 @@
-import {
-  CanActivate,
-  ExecutionContext,
-  ForbiddenException,
-  Injectable,
-} from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 
@@ -28,20 +23,11 @@ export class PermissionsGuard implements CanActivate {
     if (!required?.length) return true;
 
     const request = context.switchToHttp().getRequest<AuthedRequest>();
-    // These payment actions are deliberately shared with the borrower app.
-    // Object-level ownership is enforced in LoansService / PaymentsService;
-    // lender calls still require the matching permission below.
-    if (
-      request.user?.role === 'client' &&
-      required.every(
-        (permission) =>
-          permission === 'loans.repayment' ||
-          permission === 'loans.rollover' ||
-          permission === 'payments.charge',
-      )
-    ) {
-      return true;
-    }
+    // No role-based bypass. A borrower's ability to pay comes from the
+    // `payments.charge` permission issued with their token (see
+    // AuthService.permissionsFor), never from a hard-coded exception here.
+    // Money routes (recording a repayment, extending a loan) are lender-only
+    // and require `loans.repayment` / `loans.rollover`.
     const held = request.user?.permissions ?? [];
     if (held.includes('*')) return true;
 

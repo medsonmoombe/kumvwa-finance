@@ -44,14 +44,14 @@ class CreditRisk {
     required this.checkedAt,
   });
 
-  final int score; // 300–850
+  final int score; //300 to 850
   final String source; // e.g. 'TransUnion Zambia'
   final DateTime checkedAt;
 
   RiskLevel get band => RiskLevelX.fromScore(score);
 }
 
-/// The next rung of a lender's credit ladder — the "grow your limit" hero
+/// The next rung of a lender's credit ladder, the "grow your limit" hero
 /// on the client home reads this straight off the resolved limit. All fields
 /// are server-computed (the app never derives the ladder itself).
 class CreditNextTier {
@@ -98,7 +98,7 @@ class CreditLimit {
   bool get isBlocked => limitKwacha <= 0;
 }
 
-/// A lender's first active loan product — the honest rate/fee/term the apply
+/// A lender's first active loan product, the honest rate/fee/term the apply
 /// screen's live breakdown displays before the client submits (M5). Null when
 /// the lender hasn't set one up yet; the screen falls back to defaults.
 class ProductTerms {
@@ -137,6 +137,10 @@ class Loan {
     this.risk,
     this.loanRef,
     this.repaymentStructure = 'bullet',
+    this.processingFee = 0,
+    this.disbursedAmount,
+    this.registeredPhone,
+    this.payerProvider,
   });
 
   final String id;
@@ -152,7 +156,7 @@ class Loan {
   final LoanStatus status;
   final List<Installment> schedule;
 
-  /// Contextual branding key — the lender's tenant. Null in mock data.
+  /// Contextual branding key, the lender's tenant. Null in mock data.
   final String? tenantId;
 
   /// Installment spacing: 'monthly' | 'weekly' | 'fortnightly'.
@@ -169,6 +173,24 @@ class Loan {
 
   /// M5 structure: 'bullet' (one lump at maturity) or 'installments'.
   final String repaymentStructure;
+
+  /// Processing fee charged on this loan, in kwacha. Zero when the product
+  /// charges none. Kumvwa takes no part of it.
+  final double processingFee;
+
+  /// What was actually released to the borrower. Null when the API did not
+  /// report it, in which case `principal - processingFee` is the figure.
+  final double? disbursedAmount;
+
+  /// Masked mobile-money number this loan pays from and is paid to. Null in
+  /// mock data. The pay sheet displays THIS, never the account's current number,
+  /// so the borrower always sees the line that will actually be charged.
+  final String? registeredPhone;
+
+  /// The mobile-money network that number belongs to, as the API resolved it
+  /// (`airtel_money`, `mtn_momo`, …). Masked numbers carry no prefix, so the
+  /// app must never infer a network from one.
+  final String? payerProvider;
 
   /// Bullet loans carry ONE installment for the whole obligation.
   bool get isBullet => repaymentStructure == 'bullet' || schedule.length == 1;

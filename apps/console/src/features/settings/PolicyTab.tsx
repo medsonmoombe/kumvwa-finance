@@ -3,17 +3,31 @@ import { FiPlus, FiTrash2 } from 'react-icons/fi';
 
 import { Badge, inputCls } from '../../components/ui';
 import {
-  ConfirmDialog, Field, FormGrid, FormSection, FormSkeleton, Pill, Sk,
+  ConfirmDialog,
+  Field,
+  FormGrid,
+  FormSection,
+  FormSkeleton,
+  Pill,
+  Sk,
 } from '../../components/kit';
 import { api, apiError } from '../../lib/api';
 
 export interface CreditTier {
-  clearedFrom: number; label: string; limitKwacha: number; maxTermMonths: number;
+  clearedFrom: number;
+  label: string;
+  limitKwacha: number;
+  maxTermMonths: number;
 }
 export interface CreditRules {
-  maxActiveLoans: number; blockIfOverdue: boolean; cooldownDaysAfterDefault: number;
+  maxActiveLoans: number;
+  blockIfOverdue: boolean;
+  cooldownDaysAfterDefault: number;
 }
-export interface CreditPolicy { tiers: CreditTier[]; rules: CreditRules }
+export interface CreditPolicy {
+  tiers: CreditTier[];
+  rules: CreditRules;
+}
 
 const DEFAULT_POLICY: CreditPolicy = {
   tiers: [
@@ -27,9 +41,11 @@ const DEFAULT_POLICY: CreditPolicy = {
 };
 
 export function PolicyTab({
-  onFlash, onError,
+  onFlash,
+  onError,
 }: {
-  onFlash: (m: string) => void; onError?: (m: string) => void;
+  onFlash: (m: string) => void;
+  onError?: (m: string) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
   const [version, setVersion] = useState(0);
@@ -38,18 +54,32 @@ export function PolicyTab({
   const [confirm, setConfirm] = useState(false);
 
   const load = useCallback(() => {
-    api.get<{ policy: CreditPolicy; version: number }>('/tenants/me/credit-policy')
-      .then((r) => { setPolicy(r.data.policy); setVersion(r.data.version); })
+    api
+      .get<{ policy: CreditPolicy; version: number }>('/tenants/me/credit-policy')
+      .then((r) => {
+        setPolicy(r.data.policy);
+        setVersion(r.data.version);
+      })
       .catch((e) => onError?.(apiError(e)))
       .finally(() => setLoaded(true));
   }, [onError]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
-  const publishable = useMemo(() =>
-    policy.tiers.length > 0 &&
-    policy.tiers.every((t) => t.label.trim().length > 0 && t.clearedFrom >= 0 && t.limitKwacha > 0 && t.maxTermMonths >= 1),
-    [policy]);
+  const publishable = useMemo(
+    () =>
+      policy.tiers.length > 0 &&
+      policy.tiers.every(
+        (t) =>
+          t.label.trim().length > 0 &&
+          t.clearedFrom >= 0 &&
+          t.limitKwacha > 0 &&
+          t.maxTermMonths >= 1,
+      ),
+    [policy],
+  );
 
   function setTier(i: number, patch: Partial<CreditTier>) {
     setPolicy((p) => ({ ...p, tiers: p.tiers.map((t, j) => (j === i ? { ...t, ...patch } : t)) }));
@@ -59,10 +89,15 @@ export function PolicyTab({
     const last = policy.tiers[policy.tiers.length - 1];
     setPolicy((p) => ({
       ...p,
-      tiers: [...p.tiers, {
-        clearedFrom: (last?.clearedFrom ?? 0) + 1,
-        label: '', limitKwacha: last?.limitKwacha ?? 1000, maxTermMonths: last?.maxTermMonths ?? 1,
-      }],
+      tiers: [
+        ...p.tiers,
+        {
+          clearedFrom: (last?.clearedFrom ?? 0) + 1,
+          label: '',
+          limitKwacha: last?.limitKwacha ?? 1000,
+          maxTermMonths: last?.maxTermMonths ?? 1,
+        },
+      ],
     }));
   }
 
@@ -71,13 +106,18 @@ export function PolicyTab({
   }
 
   async function publish() {
-    setPublishing(true); onError?.('');
+    setPublishing(true);
+    onError?.('');
     try {
       const res = await api.put<{ version: number }>('/tenants/me/credit-policy', policy);
       setVersion(res.data.version);
-      onFlash(`Credit policy v${res.data.version} published — applies to new requests immediately`);
-    } catch (e) { onError?.(apiError(e)); }
-    finally { setPublishing(false); setConfirm(false); }
+      onFlash(`Credit policy v${res.data.version} published: applies to new requests immediately`);
+    } catch (e) {
+      onError?.(apiError(e));
+    } finally {
+      setPublishing(false);
+      setConfirm(false);
+    }
   }
 
   if (!loaded) {
@@ -106,37 +146,65 @@ export function PolicyTab({
           <span className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-ink-muted">
             Lending Policy
           </span>
-          {version > 0
-            ? <Badge color="green" dot>Version {version}</Badge>
-            : <Badge color="amber" dot>Platform default (not yet published)</Badge>}
+          {version > 0 ? (
+            <Badge color="green" dot>
+              Version {version}
+            </Badge>
+          ) : (
+            <Badge color="amber" dot>
+              Platform default (not yet published)
+            </Badge>
+          )}
         </div>
 
         <FormSection title="Credit Ladder" defaultOpen>
           <p className="mb-3 text-[11.5px] text-ink-muted">
-            Clients climb by clearing loans with your business. The top tier is the ceiling any manual override can grant.
+            Clients climb by clearing loans with your business. The top tier is the ceiling any
+            manual override can grant.
           </p>
           {/* The ladder reads as a 4-up table, so it scrolls rather than
-              stacking — stacking would detach each header from its inputs. */}
+ stacking, stacking would detach each header from its inputs. */}
           <div className="-mx-1 overflow-x-auto px-1">
             <div className="min-w-[520px]">
               <div className="grid grid-cols-4 gap-x-5 gap-y-3.5">
                 {['Repaid ≥', 'Tier name', 'Limit (K)', 'Max term'].map((h) => (
-                  <div key={h} className="text-[10px] font-bold uppercase text-ink-muted">{h}</div>
+                  <div key={h} className="text-[10px] font-bold uppercase text-ink-muted">
+                    {h}
+                  </div>
                 ))}
                 {policy.tiers.map((t, i) => (
                   <Fragment key={i}>
-                    <input className={inputCls} inputMode="numeric" value={t.clearedFrom}
-                      onChange={(e) => setTier(i, { clearedFrom: Number(e.target.value) || 0 })} />
-                    <input className={inputCls} value={t.label} placeholder="Tier label"
-                      onChange={(e) => setTier(i, { label: e.target.value })} />
-                    <input className={inputCls} inputMode="numeric" value={t.limitKwacha}
-                      onChange={(e) => setTier(i, { limitKwacha: Number(e.target.value) || 0 })} />
+                    <input
+                      className={inputCls}
+                      inputMode="numeric"
+                      value={t.clearedFrom}
+                      onChange={(e) => setTier(i, { clearedFrom: Number(e.target.value) || 0 })}
+                    />
+                    <input
+                      className={inputCls}
+                      value={t.label}
+                      placeholder="Tier label"
+                      onChange={(e) => setTier(i, { label: e.target.value })}
+                    />
+                    <input
+                      className={inputCls}
+                      inputMode="numeric"
+                      value={t.limitKwacha}
+                      onChange={(e) => setTier(i, { limitKwacha: Number(e.target.value) || 0 })}
+                    />
                     <div className="flex items-center gap-1.5">
-                      <input className={inputCls} inputMode="numeric" value={t.maxTermMonths}
-                        onChange={(e) => setTier(i, { maxTermMonths: Number(e.target.value) || 1 })} />
-                      <button type="button" onClick={() => removeTier(i)}
+                      <input
+                        className={inputCls}
+                        inputMode="numeric"
+                        value={t.maxTermMonths}
+                        onChange={(e) => setTier(i, { maxTermMonths: Number(e.target.value) || 1 })}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeTier(i)}
                         disabled={policy.tiers.length === 1}
-                        className="shrink-0 rounded-[3px] p-1 text-red-500 hover:bg-red-50 disabled:opacity-30">
+                        className="shrink-0 rounded-[3px] p-1 text-red-500 hover:bg-red-50 disabled:opacity-30"
+                      >
                         <FiTrash2 size={13} />
                       </button>
                     </div>
@@ -145,8 +213,11 @@ export function PolicyTab({
               </div>
             </div>
           </div>
-          <button type="button" onClick={addTier}
-            className="mt-3 flex items-center gap-1.5 text-[11.5px] font-bold text-brand-600 hover:text-brand-900">
+          <button
+            type="button"
+            onClick={addTier}
+            className="mt-3 flex items-center gap-1.5 text-[11.5px] font-bold text-brand-600 hover:text-brand-900"
+          >
             <FiPlus size={12} /> Add tier
           </button>
         </FormSection>
@@ -154,21 +225,49 @@ export function PolicyTab({
         <FormSection title="Application Rules" defaultOpen>
           <FormGrid cols={3}>
             <Field label="Max active loans per client">
-              <input className={inputCls} inputMode="numeric" value={policy.rules.maxActiveLoans}
-                onChange={(e) => setPolicy({ ...policy, rules: { ...policy.rules, maxActiveLoans: Number(e.target.value) || 1 } })} />
+              <input
+                className={inputCls}
+                inputMode="numeric"
+                value={policy.rules.maxActiveLoans}
+                onChange={(e) =>
+                  setPolicy({
+                    ...policy,
+                    rules: { ...policy.rules, maxActiveLoans: Number(e.target.value) || 1 },
+                  })
+                }
+              />
             </Field>
             <Field label="Cooldown after default (days)">
-              <input className={inputCls} inputMode="numeric" value={policy.rules.cooldownDaysAfterDefault}
-                onChange={(e) => setPolicy({ ...policy, rules: { ...policy.rules, cooldownDaysAfterDefault: Number(e.target.value) || 0 } })} />
+              <input
+                className={inputCls}
+                inputMode="numeric"
+                value={policy.rules.cooldownDaysAfterDefault}
+                onChange={(e) =>
+                  setPolicy({
+                    ...policy,
+                    rules: {
+                      ...policy.rules,
+                      cooldownDaysAfterDefault: Number(e.target.value) || 0,
+                    },
+                  })
+                }
+              />
             </Field>
             <Field label="Block applications when overdue">
-              <button type="button"
-                onClick={() => setPolicy({ ...policy, rules: { ...policy.rules, blockIfOverdue: !policy.rules.blockIfOverdue } })}
+              <button
+                type="button"
+                onClick={() =>
+                  setPolicy({
+                    ...policy,
+                    rules: { ...policy.rules, blockIfOverdue: !policy.rules.blockIfOverdue },
+                  })
+                }
                 className={`h-[38px] w-full rounded-[3px] border text-[12px] font-bold transition-colors ${
                   policy.rules.blockIfOverdue
                     ? 'border-accent-200 bg-accent-50 text-accent-700'
                     : 'border-line bg-white text-ink-muted hover:bg-surface'
-                }`}>
+                }`}
+              >
                 {policy.rules.blockIfOverdue ? 'Blocking' : 'Allowing'}
               </button>
             </Field>

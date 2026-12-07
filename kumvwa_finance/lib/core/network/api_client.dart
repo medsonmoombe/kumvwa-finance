@@ -39,6 +39,7 @@ class ApiClient {
       baseUrl: Env.apiBaseUrl,
       connectTimeout: Env.connectTimeout,
       receiveTimeout: Env.receiveTimeout,
+      sendTimeout: Env.sendTimeout,
       headers: {'X-Client': 'mobile'},
     );
 
@@ -46,7 +47,10 @@ class ApiClient {
     _dio = Dio(base)
       ..interceptors.add(
         InterceptorsWrapper(onRequest: _attachToken, onError: _onError),
-      );
+      )
+      // Added after the auth interceptor so a 401 is refreshed first and the
+      // retry only ever sees transport failures.
+      ..interceptors.add(const _RetryInterceptor());
   }
 
   late final Dio _bare;
@@ -179,7 +183,8 @@ class ApiClient {
   /// Mobile lender sign-in fetches it once after email OTP succeeds.
   Future<UserSession> adoptTokensAndFetchUser(Map<String, dynamic> data) async {
     final access = data['accessToken'] as String?;
-    if (access == null || access.isEmpty) throw StateError('Missing access token');
+    if (access == null || access.isEmpty)
+      throw StateError('Missing access token');
     setTokens(access, data['refreshToken'] as String?);
     final me = await getA('/auth/me');
     final session = _sessionFrom(
@@ -261,7 +266,51 @@ class ApiClient {
     String path, {
     Object? data,
     Map<String, dynamic>? headers,
-  }) => _bare.post(path, data: data, options: Options(headers: headers));
+  }) => _bare.post(
+    path,
+    data: data,
+    options: Options(headers: headers),
+  );
 
   Future<Response<dynamic>> getPublic(String path) => _bare.get(path);
+}
+
+/// One retry for a read that died in transport.
+///
+/// Mobile data drops for a second at a time all day; a single quiet retry turns
+/// a red error card into a slightly slower success. Only `GET` is retried — a
+/// POST that timed out may already have been applied (a payment, a loan
+/// request), so replaying it is not safe.
+class _RetryInterceptor extends Interceptor {
+  const _RetryInterceptor();
+
+  static const _attemptKey = 'transportRetry';
+
+  @override
+  Future<void> onError(
+    DioException err,
+    ErrorInterceptorHandler handler,
+  ) async {
+    final options = err.requestOptions;
+    final attempt = (options.extra[_attemptKey] as int?) ?? 0;
+    final transient =
+        err.type == DioExceptionType.connectionError ||
+        err.type == DioExceptionType.connectionTimeout ||
+        err.type == DioExceptionType.receiveTimeout;
+
+    if (options.method != 'GET' || !transient || attempt >= 1) {
+      handler.next(err);
+      return;
+    }
+
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    try {
+      final response = await Dio().fetch<dynamic>(
+        options.copyWith(extra: {...options.extra, _attemptKey: attempt + 1}),
+      );
+      handler.resolve(response);
+    } catch (_) {
+      handler.next(err);
+    }
+  }
 }

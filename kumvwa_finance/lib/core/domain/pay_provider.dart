@@ -13,6 +13,12 @@ enum PayProvider {
   mtnMomo('mtn_momo', 'MTN MoMo'),
   airtelMoney('airtel_money', 'Airtel Money'),
   zamtelKwacha('zamtel_kwacha', 'Zamtel Kwacha'),
+
+  /// The aggregator rail the API routes mobile money through when it is
+  /// configured. The app still names the payer's own network when it starts a
+  /// charge; this value appears on intents the API reports back as settled via
+  /// Lipila, so a receipt has something truthful to display.
+  lipila('lipila', 'Mobile money'),
   bank('bank', 'Bank transfer');
 
   const PayProvider(this.wire, this.label);

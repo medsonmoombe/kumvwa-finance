@@ -10,7 +10,7 @@ export 'package:kumvwa_finance/core/domain/pay_provider.dart' show PayProvider;
 /// The client mirrors the server's vocabulary rather than inventing its own
 /// states, so a receipt rendered here means the same thing as the row in the
 /// console's ledger. Unknown strings from a newer server fall back to
-/// [PaymentStatus.unknown] instead of throwing — an app release cycle behind the
+/// [PaymentStatus.unknown] instead of throwing, an app release cycle behind the
 /// API should degrade, not crash.
 enum PaymentStatus {
   requiresAction,
@@ -45,7 +45,7 @@ extension PaymentStatusX on PaymentStatus {
       this == PaymentStatus.refunded ||
       this == PaymentStatus.partiallyRefunded;
 
-  /// Still moving — the user should be told to wait, not to retry.
+  /// Still moving, the user should be told to wait, not to retry.
   bool get isPending =>
       this == PaymentStatus.requiresAction || this == PaymentStatus.processing;
 
@@ -72,7 +72,7 @@ extension PaymentStatusX on PaymentStatus {
 }
 
 /// Unparseable rail from the API. Mobile money is the overwhelmingly common
-/// case, so that is the fallback, but it is only ever used for *display* — the
+/// case, so that is the fallback, but it is only ever used for *display*, the
 /// charge itself already went to whatever rail the API chose.
 PayProvider payProviderFrom(String? raw) =>
     PayProvider.fromWire(raw) ?? PayProvider.mtnMomo;
@@ -98,7 +98,7 @@ class PaymentIntent {
 
   final String id;
 
-  /// Human reference (`PAY-2026-00001`) — what a borrower quotes to support.
+  /// Human reference (`PAY-2026-00001`), what a borrower quotes to support.
   final String reference;
   final String purpose;
   final PaymentStatus status;

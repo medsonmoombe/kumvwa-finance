@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 /// A rounded rectangle whose stroke is drawn as dashes.
 ///
 /// Flutter has no dashed [Border], and the mockup's dotted outline is load-
-/// bearing on upload rows — it reads as "drop a file here" rather than "this
+/// bearing on upload rows, it reads as "drop a file here" rather than "this
 /// field is filled in". [Border] also cannot stroke a shape whose corners are
 /// rounded AND whose edge is segmented, so this is a real [ShapeBorder] with its
 /// own [paint] rather than a painter bolted onto a decoration.

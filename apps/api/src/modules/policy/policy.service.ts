@@ -83,7 +83,7 @@ export class OverrideDto {
 /**
  * Lending rules (M5): the tenant's credit ladder + per-client overrides.
  * The pure math lives in @kumvwa/core (`resolveCreditLimit`) so app, API and
- * property tests agree — this is the storage + enforcement surface.
+ * property tests agree, this is the storage + enforcement surface.
  *
  * Semantics (locked): the ladder counts cleared loans WITH THIS LENDER
  * (relationship lending); hard blocks (overdue/defaulted) are platform-wide.
@@ -187,23 +187,22 @@ export class PolicyService {
       tenantId = link.tenantId;
     }
 
-    const [policy, loans, override, policyRow, pendingCount] =
-      await Promise.all([
-        this.getPolicy(tenantId),
-        this.prisma.loan.findMany({
-          where: { clientId },
-          select: { tenantId: true, status: true, updatedAt: true },
-        }),
-        this.prisma.clientLimitOverride.findFirst({
-          where: { clientId, tenantId, active: true },
-          orderBy: { createdAt: 'desc' },
-        }),
-        this.prisma.creditPolicy.findUnique({ where: { tenantId } }),
-        // Platform-wide: any pending application blocks a new one anywhere.
-        this.prisma.loanRequest.count({
-          where: { clientId, status: 'pending' },
-        }),
-      ]);
+    const [policy, loans, override, policyRow, pendingCount] = await Promise.all([
+      this.getPolicy(tenantId),
+      this.prisma.loan.findMany({
+        where: { clientId },
+        select: { tenantId: true, status: true, updatedAt: true },
+      }),
+      this.prisma.clientLimitOverride.findFirst({
+        where: { clientId, tenantId, active: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.creditPolicy.findUnique({ where: { tenantId } }),
+      // Platform-wide: any pending application blocks a new one anywhere.
+      this.prisma.loanRequest.count({
+        where: { clientId, status: 'pending' },
+      }),
+    ]);
 
     const withThis = loans.filter((l) => l.tenantId === tenantId);
     const defaulted = loans
@@ -223,9 +222,7 @@ export class PolicyService {
     const resolution = resolveCreditLimit(
       policy,
       stats,
-      override
-        ? { limitKwacha: override.limitKwacha, reason: override.reason }
-        : null,
+      override ? { limitKwacha: override.limitKwacha, reason: override.reason } : null,
     );
     return { ...resolution, policyVersion: policyRow?.version ?? 0 };
   }
@@ -245,12 +242,7 @@ export class PolicyService {
     return { ...resolution, overrides };
   }
 
-  async grantOverride(
-    tenantId: string,
-    actorId: string,
-    clientId: string,
-    dto: OverrideDto,
-  ) {
+  async grantOverride(tenantId: string, actorId: string, clientId: string, dto: OverrideDto) {
     const link = await this.prisma.clientLenderLink.findUnique({
       where: { clientId_tenantId: { clientId, tenantId } },
     });

@@ -14,8 +14,14 @@ interface Branding {
 }
 
 const PRESETS = [
-  '#1A4FBF', '#7C3AED', '#0E7490', '#B45309',
-  '#BE185D', '#15803D', '#B91C1C', '#374151',
+  '#1A4FBF',
+  '#7C3AED',
+  '#0E7490',
+  '#B45309',
+  '#BE185D',
+  '#15803D',
+  '#B91C1C',
+  '#374151',
 ];
 
 export function BrandingTab({
@@ -35,8 +41,12 @@ export function BrandingTab({
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api.get<Branding>('/tenants/me/branding')
-      .then((r) => { setB(r.data); setColor(r.data.primaryColor); })
+    api
+      .get<Branding>('/tenants/me/branding')
+      .then((r) => {
+        setB(r.data);
+        setColor(r.data.primaryColor);
+      })
       .catch(() => onError('Could not load branding'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -61,7 +71,7 @@ export function BrandingTab({
                 <Sk w="w-32" h="h-10" />
               </div>
               <div className="mt-4 flex gap-2">
-                {[1,2,3,4,5,6,7,8].map((i) => (
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
                   <Sk key={i} w="w-8" h="h-8" className="rounded-full" />
                 ))}
               </div>
@@ -90,7 +100,7 @@ export function BrandingTab({
       setB(res.data);
       setColor(c);
       setStaged(null);
-      onFlash('Brand color saved — live in the client app immediately');
+      onFlash('Brand color saved. Live in the client app immediately');
     } catch (e) {
       onError(e instanceof Error ? e.message : 'Could not save color');
     } finally {
@@ -106,7 +116,7 @@ export function BrandingTab({
       const res = await api.patch<Branding>('/tenants/me/branding', { logoFileId: fileId });
       setB(res.data);
       setStagedLogo(null);
-      onFlash('Logo updated — live in the client app immediately');
+      onFlash('Logo updated. Live in the client app immediately');
     } catch (e) {
       onError(uploadErrorMessage(e));
     } finally {
@@ -119,17 +129,20 @@ export function BrandingTab({
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[1fr_320px]">
         {/* ── controls ── */}
         <div className="space-y-3">
-
           {/* logo upload */}
           <div className="overflow-hidden rounded-card border border-line bg-white">
-            <div className="band"><span className="t">Business Logo</span></div>
+            <div className="band">
+              <span className="t">Business Logo</span>
+            </div>
             <div className="p-4">
               <p className="mb-3 text-[11.5px] text-ink-muted">
-                Shown on loan cards, payment screens and invite flow in the client app.
-                Square PNG or JPG, ≥ 256×256 recommended.
+                Shown on loan cards, payment screens and invite flow in the client app. Square PNG
+                or JPG, ≥ 256×256 recommended.
               </p>
               <label className="flex cursor-pointer flex-col items-center rounded-[3px] border-[1.5px] border-dashed border-brand-100 bg-brand-50 px-4 py-6 text-center transition-colors hover:border-brand-500">
-                {busy && stagedLogo ? <Spinner /> : (
+                {busy && stagedLogo ? (
+                  <Spinner />
+                ) : (
                   <>
                     <span className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-600/10 text-brand-600">
                       <FiUploadCloud size={18} />
@@ -169,11 +182,13 @@ export function BrandingTab({
 
           {/* brand color */}
           <div className="overflow-hidden rounded-card border border-line bg-white">
-            <div className="band"><span className="t">Brand Color</span></div>
+            <div className="band">
+              <span className="t">Brand Color</span>
+            </div>
             <div className="p-4">
               <p className="mb-3 text-[11.5px] text-ink-muted">
-                Used for your surfaces in the app. Status colors (overdue = red, paid = green)
-                stay standardized for clarity.
+                Used for your surfaces in the app. Status colors (overdue = red, paid = green) stay
+                standardized for clarity.
               </p>
 
               <div className="flex items-center gap-3">
@@ -200,7 +215,7 @@ export function BrandingTab({
 
               {staged && staged !== color && (
                 <p className="mt-2 text-[10.5px] text-amber-600">
-                  Preview updated — click <b>Apply color</b> to save to the client app.
+                  Preview updated. Click <b>Apply color</b> to save to the client app.
                 </p>
               )}
 
@@ -227,20 +242,28 @@ export function BrandingTab({
 
           {/* what clients see */}
           <div className="overflow-hidden rounded-card border border-line bg-white">
-            <div className="band"><span className="t">What Clients See</span></div>
+            <div className="band">
+              <span className="t">What Clients See</span>
+            </div>
             <div className="p-4">
               <ul className="space-y-1.5 text-[12px] text-ink-2">
                 <li className="flex items-center gap-2">
-                  <Badge color="green" dot>Branded</Badge>
+                  <Badge color="green" dot>
+                    Branded
+                  </Badge>
                   loan cards, loan detail header, payment sheet, invite screens
                 </li>
                 <li className="flex items-center gap-2">
-                  <Badge color="blue" dot>Kumvwa</Badge>
-                  app navigation, profile, alerts — trust chrome stays Kumvwa
+                  <Badge color="blue" dot>
+                    Kumvwa
+                  </Badge>
+                  app navigation, profile, alerts: trust chrome stays Kumvwa
                 </li>
                 <li className="flex items-center gap-2">
-                  <Badge color="grey" dot>Fixed</Badge>
-                  status colors (paid/overdue) — regulatory clarity for everyone
+                  <Badge color="grey" dot>
+                    Fixed
+                  </Badge>
+                  status colors (paid/overdue): regulatory clarity for everyone
                 </li>
               </ul>
             </div>
@@ -250,7 +273,7 @@ export function BrandingTab({
         {/* ── live preview ── */}
         <div className="lg:sticky lg:top-6">
           <div className="mb-2 text-center text-[10px] font-extrabold uppercase tracking-[0.14em] text-ink-muted">
-            Live preview — client app
+            Live preview: client app
           </div>
           <PreviewCard branding={{ ...b, primaryColor: previewColor }} />
         </div>
@@ -286,7 +309,7 @@ export function BrandingTab({
 export function PreviewCard({ branding }: { branding: Branding }) {
   const c = branding.primaryColor;
   return (
-        <div className="mx-auto w-[260px] max-w-full rounded-[38px] border-[7px] border-[#0B0F1A] bg-surface shadow-c3">
+    <div className="mx-auto w-[260px] max-w-full rounded-[38px] border-[7px] border-[#0B0F1A] bg-surface shadow-c3">
       <div className="overflow-hidden rounded-[31px]">
         <div className="flex items-center justify-between bg-white px-4 pb-1 pt-2.5 text-[9px] font-bold text-ink">
           <span>09:41</span>

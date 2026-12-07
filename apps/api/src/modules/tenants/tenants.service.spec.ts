@@ -13,12 +13,14 @@ import {
 } from '../../testing/mocks';
 import { TenantsService } from './tenants.service';
 
-function setup(overrides: {
-  tenant?: Record<string, unknown> | null;
-  file?: Record<string, unknown> | null;
-  admins?: { id: string }[];
-  storageMissing?: boolean;
-} = {}) {
+function setup(
+  overrides: {
+    tenant?: Record<string, unknown> | null;
+    file?: Record<string, unknown> | null;
+    admins?: { id: string }[];
+    storageMissing?: boolean;
+  } = {},
+) {
   const prisma = {
     tenant: {
       findUnique: jest.fn().mockResolvedValue(
@@ -40,7 +42,7 @@ function setup(overrides: {
               createdAt: new Date('2026-09-01T00:00:00Z'),
               reviewEvents: [],
               ...(overrides.tenant ?? {}),
-            }
+            },
       ),
       update: jest.fn().mockResolvedValue({
         id: 't1',
@@ -66,9 +68,7 @@ function setup(overrides: {
       ),
     },
     user: {
-      findMany: jest
-        .fn()
-        .mockResolvedValue(overrides.admins ?? [{ id: 'admin1' }]),
+      findMany: jest.fn().mockResolvedValue(overrides.admins ?? [{ id: 'admin1' }]),
     },
     tenantReviewEvent: { create: jest.fn().mockResolvedValue({ id: 'event1' }) },
   };
@@ -78,9 +78,7 @@ function setup(overrides: {
   const files = filesMock();
   if (overrides.storageMissing) {
     files.assertObjectPresent.mockRejectedValue(
-      new Error(
-        'The certificate is no longer in storage — upload it again before submitting',
-      ),
+      new Error('The certificate is no longer in storage: upload it again before submitting'),
     );
   }
 
@@ -149,18 +147,14 @@ describe('TenantsService.submitVerification', () => {
       tenant: { id: 't1', status: 'active' },
     });
 
-    await expect(service.submitVerification('t1', 'u1', dto)).rejects.toThrow(
-      /already verified/,
-    );
+    await expect(service.submitVerification('t1', 'u1', dto)).rejects.toThrow(/already verified/);
     expect(prisma.tenant.update).not.toHaveBeenCalled();
   });
 
   it('refuses a suspended tenant', async () => {
     const { service } = setup({ tenant: { id: 't1', status: 'suspended' } });
 
-    await expect(service.submitVerification('t1', 'u1', dto)).rejects.toThrow(
-      /suspended/,
-    );
+    await expect(service.submitVerification('t1', 'u1', dto)).rejects.toThrow(/suspended/);
   });
 
   it('allows resubmission after a rejection', async () => {
@@ -173,7 +167,7 @@ describe('TenantsService.submitVerification', () => {
     expect(prisma.tenant.update).toHaveBeenCalled();
   });
 
-  it("404s on a file owned by another tenant", async () => {
+  it('404s on a file owned by another tenant', async () => {
     const { service } = setup({
       file: {
         id: 'f1',
@@ -183,9 +177,7 @@ describe('TenantsService.submitVerification', () => {
       },
     });
 
-    await expect(service.submitVerification('t1', 'u1', dto)).rejects.toThrow(
-      /not found/i,
-    );
+    await expect(service.submitVerification('t1', 'u1', dto)).rejects.toThrow(/not found/i);
   });
 
   it('rejects a non-certificate file', async () => {
@@ -208,9 +200,7 @@ describe('TenantsService.submitVerification', () => {
       },
     });
 
-    await expect(service.submitVerification('t1', 'u1', dto)).rejects.toThrow(
-      /Confirm the upload/,
-    );
+    await expect(service.submitVerification('t1', 'u1', dto)).rejects.toThrow(/Confirm the upload/);
   });
 
   it('rejects a confirmed certificate whose bytes are gone from storage', async () => {

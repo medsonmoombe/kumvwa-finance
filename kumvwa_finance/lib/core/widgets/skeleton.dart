@@ -1,4 +1,42 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+
+/// One frame clock for every skeleton on screen.
+///
+/// Each skeleton used to own an `AnimationController.repeat()`. A dashboard
+/// renders about ten of them (a client list fifteen), so a loading screen paid
+/// for ten vsync callbacks and ten repainting subtrees — and any skeleton left
+/// mounted animated for the life of the app. This clock starts on the first
+/// subscriber, stops when the last one goes away, and drives all of them from a
+/// single notifier.
+class _ShimmerClock {
+  _ShimmerClock._();
+
+  static const period = Duration(milliseconds: 1400);
+  static final _ShimmerClock instance = _ShimmerClock._();
+
+  final ValueNotifier<double> progress = ValueNotifier<double>(0);
+  final Set<Object> _subscribers = <Object>{};
+  Ticker? _ticker;
+
+  void attach(Object subscriber) {
+    _subscribers.add(subscriber);
+    _ticker ??= Ticker(_tick)..start();
+  }
+
+  void detach(Object subscriber) {
+    _subscribers.remove(subscriber);
+    if (_subscribers.isNotEmpty) return;
+    _ticker?.dispose();
+    _ticker = null;
+    progress.value = 0;
+  }
+
+  void _tick(Duration elapsed) {
+    final elapsedMs = elapsed.inMilliseconds % period.inMilliseconds;
+    progress.value = elapsedMs / period.inMilliseconds;
+  }
+}
 
 /// Animated shimmer base for all skeleton shapes.
 class Skeleton extends StatefulWidget {
@@ -12,16 +50,18 @@ class Skeleton extends StatefulWidget {
   State<Skeleton> createState() => _SkeletonState();
 }
 
-class _SkeletonState extends State<Skeleton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1400),
-  )..repeat();
+class _SkeletonState extends State<Skeleton> {
+  final Object _subscriber = Object();
+
+  @override
+  void initState() {
+    super.initState();
+    _ShimmerClock.instance.attach(_subscriber);
+  }
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _ShimmerClock.instance.detach(_subscriber);
     super.dispose();
   }
 
@@ -32,10 +72,9 @@ class _SkeletonState extends State<Skeleton>
       child: SizedBox(
         width: widget.width,
         height: widget.height,
-        child: AnimatedBuilder(
-          animation: _ctrl,
-          builder: (_, _) =>
-              CustomPaint(painter: _ShimmerPainter(t: _ctrl.value)),
+        child: ValueListenableBuilder<double>(
+          valueListenable: _ShimmerClock.instance.progress,
+          builder: (_, t, _) => CustomPaint(painter: _ShimmerPainter(t: t)),
         ),
       ),
     );

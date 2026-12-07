@@ -52,7 +52,10 @@ export class CreateIntentDto {
   @IsIn([...PAYMENT_METHODS])
   method?: PaymentMethod;
 
-  /** For `client_slots`: how many extra client slots to buy. */
+  /**
+   * Ignored. Kept only so an older console build does not 400: a `client_slots`
+   * intent now always buys ONE monthly pass, priced by the server.
+   */
   @IsOptional()
   @IsInt()
   @Min(1)

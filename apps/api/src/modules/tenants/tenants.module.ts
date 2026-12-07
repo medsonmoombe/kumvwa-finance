@@ -4,10 +4,7 @@ import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { FilesModule } from '../files/files.module';
 import { NotificationsModule } from '../notifications/notifications.module';
-import {
-  TenantPublicController,
-  TenantsController,
-} from './tenants.controller';
+import { TenantPublicController, TenantsController } from './tenants.controller';
 import { TenantsService } from './tenants.service';
 
 @Module({

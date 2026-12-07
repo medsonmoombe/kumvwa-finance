@@ -13,10 +13,7 @@ import {
 } from '@nestjs/common';
 import { IsString, MaxLength, MinLength } from 'class-validator';
 import { ReportsService } from '../reports/reports.service';
-import {
-  isLegalDocumentKind,
-  type LegalDocumentKind,
-} from '../terms/legal-documents';
+import { isLegalDocumentKind, type LegalDocumentKind } from '../terms/legal-documents';
 
 import type { TokenClaims } from '../../common/crypto/token.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -44,9 +41,7 @@ class PublishPlatformTermsDto {
 
 function adminParseKind(v: string): LegalDocumentKind {
   if (!isLegalDocumentKind(v)) {
-    throw new BadRequestException(
-      `Unknown document "${v}". Expected "terms" or "privacy".`,
-    );
+    throw new BadRequestException(`Unknown document "${v}". Expected "terms" or "privacy".`);
   }
   return v;
 }
@@ -54,7 +49,10 @@ function adminParseKind(v: string): LegalDocumentKind {
 @Roles('platform_admin')
 @Controller('admin/tenants')
 export class AdminTenantsController {
-  constructor(private readonly admin: AdminService, private readonly auth: AuthService) {}
+  constructor(
+    private readonly admin: AdminService,
+    private readonly auth: AuthService,
+  ) {}
 
   // Literal before parameterised — `stats` must not be captured by `:id`.
   @Get('stats')
@@ -157,10 +155,7 @@ export class AdminPlatformController {
   }
 
   @Post('terms/platform')
-  publishPlatformTerms(
-    @CurrentUser() u: TokenClaims,
-    @Body() dto: PublishPlatformTermsDto,
-  ) {
+  publishPlatformTerms(@CurrentUser() u: TokenClaims, @Body() dto: PublishPlatformTermsDto) {
     return this.terms.publishPlatformDocument(u.sub, 'terms', dto.body);
   }
 
@@ -197,11 +192,7 @@ export class AdminPlatformController {
     @Param('kind') kind: string,
     @Body() dto: PublishPlatformTermsDto,
   ) {
-    return this.terms.publishPlatformDocument(
-      u.sub,
-      adminParseKind(kind),
-      dto.body,
-    );
+    return this.terms.publishPlatformDocument(u.sub, adminParseKind(kind), dto.body);
   }
 }
 
@@ -287,16 +278,21 @@ export class AdminClientsController {
   }
 
   /**
-   * A borrower's NRC photo for oversight. `?side=front|back` — each face is
+   * A borrower's NRC photo for oversight. `?side=front|back`, each face is
    * presigned, and audited, separately. Literal route before `:id`.
    */
   @Get(':id/nrc-photo')
-  nrcPhoto(
-    @CurrentUser() u: TokenClaims,
-    @Param('id') id: string,
-    @Query('side') side?: string,
-  ) {
+  nrcPhoto(@CurrentUser() u: TokenClaims, @Param('id') id: string, @Query('side') side?: string) {
     return this.admin.clientNrcPhotoUrl(id, u.sub, parseNrcSide(side));
+  }
+
+  /**
+   * Kumvwa-360: the cross-lender behaviour record. Platform owners only, this
+   * is the data that must never reach a lender.
+   */
+  @Get(':id/behaviour')
+  behaviour(@CurrentUser() u: TokenClaims, @Param('id') id: string) {
+    return this.admin.borrower360(id, u.sub);
   }
 
   // Literal route first: `:id` must not shadow the list above.
@@ -306,7 +302,7 @@ export class AdminClientsController {
   }
 }
 
-/** The compliance read — platform-wide audit with filters (C4). */
+/** The compliance read, platform-wide audit with filters (C4). */
 @Roles('platform_admin')
 @Controller('admin/audit')
 export class AdminAuditController {

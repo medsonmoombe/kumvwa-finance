@@ -20,7 +20,7 @@ class AppNavItem {
 /// The bottom navigation: a lifted white bar with a blue dot marking the
 /// current tab.
 ///
-/// The dot, not a filled pill, is the active indicator — it is the mockup's
+/// The dot, not a filled pill, is the active indicator, it is the mockup's
 /// answer to the problem that a 5-item bar has no room for active fills. The
 /// tint behind the active icon is only a nudge.
 ///

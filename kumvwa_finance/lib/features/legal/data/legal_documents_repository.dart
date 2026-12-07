@@ -12,8 +12,10 @@ enum LegalDocumentKind {
   final String wire;
   final String title;
 
-  static LegalDocumentKind parse(String v) =>
-      values.firstWhere((k) => k.wire == v, orElse: () => LegalDocumentKind.terms);
+  static LegalDocumentKind parse(String v) => values.firstWhere(
+    (k) => k.wire == v,
+    orElse: () => LegalDocumentKind.terms,
+  );
 }
 
 class LegalDocument {
@@ -49,7 +51,7 @@ class ApiLegalDocumentsRepository implements LegalDocumentsRepository {
 
   final ApiClient _client;
 
-  /// Public endpoint — no bearer token, because these documents have to be
+  /// Public endpoint, no bearer token, because these documents have to be
   /// readable before someone has an account (and by anyone checking what we
   /// publish). The API pins the version, so the text shown is the text that
   /// was in force when it was fetched.

@@ -5,11 +5,11 @@ import { logger } from '../logger';
 const prisma = new PrismaClient();
 
 /**
- * Client-slot billing runs on a one-month window. This sweep expires lapsed
- * slot purchases and returns the subscription to its free floor, so a lender
- * who stopped paying loses the PAID capacity exactly when the month ends.
+ * The client pass runs on a one-month window. This sweep expires lapsed pass
+ * purchases and clears the pass marker on the subscription, so the lender's
+ * next invite is refused exactly when the month ends unless they renew.
  *
- * Existing clients are never removed — capacity only gates NEW additions.
+ * Existing clients are never removed — the pass only gates NEW additions.
  * Idempotent, so it is safe on every tick.
  */
 export async function processBillingExpiry(): Promise<void> {
@@ -37,10 +37,10 @@ export async function processBillingExpiry(): Promise<void> {
       await tx.billingEvent.create({
         data: {
           tenantId: sub.tenantId,
-          type: 'slots_expired',
+          type: 'pass_expired',
           fromValue: { extraSlots: sub.extraSlots },
           toValue: { extraSlots: 0 },
-          note: 'Monthly client slots lapsed',
+          note: 'Monthly client pass lapsed',
         },
       });
       reset += 1;
@@ -49,8 +49,8 @@ export async function processBillingExpiry(): Promise<void> {
 
   if (expiredPurchases.count > 0 || reset > 0) {
     logger.info(
-      `billing: ${expiredPurchases.count} slot purchases expired, ` +
-        `${reset} subscriptions returned to the free floor`,
+      `billing: ${expiredPurchases.count} pass purchases expired, ` +
+        `${reset} subscriptions back to the free trial`,
     );
   }
 }

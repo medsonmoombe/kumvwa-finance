@@ -8,8 +8,7 @@ import { loadEnv } from '../../../config/env';
 import { LocalStorageDriver } from './local-storage.driver';
 
 function setupDriver(maxBytesDir?: string) {
-  const storageDir =
-    maxBytesDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'kumvwa-storage-'));
+  const storageDir = maxBytesDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'kumvwa-storage-'));
   const env = loadEnv({
     DATABASE_URL: 'postgresql://user:pass@localhost:5432/db',
     REDIS_URL: 'redis://localhost:6379',
@@ -117,9 +116,9 @@ describe('LocalStorageDriver', () => {
     await d.driver.init();
 
     const key = 'clients/nrc_photo/too-big';
-    await expect(
-      d.driver.saveStream(key, Readable.from(Buffer.alloc(64, 1)), 32),
-    ).rejects.toThrow(/maximum allowed size/);
+    await expect(d.driver.saveStream(key, Readable.from(Buffer.alloc(64, 1)), 32)).rejects.toThrow(
+      /maximum allowed size/,
+    );
 
     expect(await d.driver.head(key)).toBeNull();
   });

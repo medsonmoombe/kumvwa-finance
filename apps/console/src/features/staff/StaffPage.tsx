@@ -3,19 +3,33 @@ import { FiMail, FiPlus } from 'react-icons/fi';
 
 import { Avatar, Badge, ErrorBox, Spinner, inputCls } from '../../components/ui';
 import {
-  AppTable, Drawer, Field, PageActionBar, PageTabs, Pill, type Column,
+  AppTable,
+  Drawer,
+  Field,
+  PageActionBar,
+  PageTabs,
+  Pill,
+  type Column,
 } from '../../components/kit';
 import { api, apiError } from '../../lib/api';
 import { ALL_PERMISSIONS, PERMISSION_CATALOG } from '@kumvwa/core';
 
 interface StaffUser {
-  id: string; displayName: string; phone: string; email: string | null;
-  role: string; roleId: string | null; status: string;
+  id: string;
+  displayName: string;
+  phone: string;
+  email: string | null;
+  role: string;
+  roleId: string | null;
+  status: string;
   staffRole: { id: string; name: string } | null;
 }
 
 interface Role {
-  id: string; name: string; isSystem: boolean; permissions: string[];
+  id: string;
+  name: string;
+  isSystem: boolean;
+  permissions: string[];
 }
 
 export function StaffPage() {
@@ -26,11 +40,16 @@ export function StaffPage() {
 
   const load = useCallback(() => {
     Promise.all([api.get<StaffUser[]>('/staff'), api.get<Role[]>('/roles')])
-      .then(([u, r]) => { setUsers(u.data); setRoles(r.data); })
+      .then(([u, r]) => {
+        setUsers(u.data);
+        setRoles(r.data);
+      })
       .catch(() => setError('Could not load staff and roles'));
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
   return (
     <div>
@@ -38,7 +57,11 @@ export function StaffPage() {
         title="Staff and Roles"
         sub="Least-privilege access. Every change is audited."
       />
-      {error && <div className="mb-3"><ErrorBox message={error} /></div>}
+      {error && (
+        <div className="mb-3">
+          <ErrorBox message={error} />
+        </div>
+      )}
 
       <PageTabs
         tabs={[
@@ -63,10 +86,15 @@ export function StaffPage() {
 // ── Staff tab ─────────────────────────────────────────────────────────────────
 
 function StaffTab({
-  users, roles, reload, onError,
+  users,
+  roles,
+  reload,
+  onError,
 }: {
-  users: StaffUser[] | null; roles: Role[];
-  reload: () => void; onError: (m: string) => void;
+  users: StaffUser[] | null;
+  roles: Role[];
+  reload: () => void;
+  onError: (m: string) => void;
 }) {
   const [addOpen, setAddOpen] = useState(false);
   const [notice, setNotice] = useState('');
@@ -75,7 +103,9 @@ function StaffTab({
     try {
       await api.post(`/staff/${user.id}/resend-access`);
       setNotice(`Sign-in email queued for ${user.email ?? user.displayName}.`);
-    } catch (e) { onError(apiError(e)); }
+    } catch (e) {
+      onError(apiError(e));
+    }
   }
 
   const roleName = (u: StaffUser) =>
@@ -83,7 +113,9 @@ function StaffTab({
 
   const columns: Array<Column<StaffUser>> = [
     {
-      key: 'who', header: 'Staff member', width: '34%',
+      key: 'who',
+      header: 'Staff member',
+      width: '34%',
       render: (u) => (
         <div className="flex items-center gap-2.5">
           <Avatar name={u.displayName} size={30} tone={u.status === 'active' ? 'brand' : 'red'} />
@@ -95,18 +127,25 @@ function StaffTab({
       ),
     },
     {
-      key: 'login', header: 'Login',
+      key: 'login',
+      header: 'Login',
       render: (u) => <span className="text-[11px] text-ink-muted">{u.email ?? u.phone}</span>,
     },
     {
-      key: 'role', header: 'Role',
+      key: 'role',
+      header: 'Role',
       render: (u) => (
         <Badge color="blue">{u.role === 'tenant_owner' ? 'Owner' : roleName(u)}</Badge>
       ),
     },
     {
-      key: 'status', header: 'Status',
-      render: (u) => <Badge color={u.status === 'active' ? 'green' : 'grey'} dot>{u.status}</Badge>,
+      key: 'status',
+      header: 'Status',
+      render: (u) => (
+        <Badge color={u.status === 'active' ? 'green' : 'grey'} dot>
+          {u.status}
+        </Badge>
+      ),
     },
   ];
 
@@ -117,11 +156,21 @@ function StaffTab({
         rows={users}
         searchKeys={['displayName', 'email', 'phone', 'role', 'status']}
         onRefresh={reload}
-        actions={(user) => user.role === 'tenant_staff' && user.status === 'active' ? [{
-          label: 'Resend sign-in email', icon: <FiMail size={12} />, onClick: (row) => void resendAccess(row),
-        }] : []}
+        actions={(user) =>
+          user.role === 'tenant_staff' && user.status === 'active'
+            ? [
+                {
+                  label: 'Resend sign-in email',
+                  icon: <FiMail size={12} />,
+                  onClick: (row) => void resendAccess(row),
+                },
+              ]
+            : []
+        }
         toolbarRight={
-          <Pill onClick={() => setAddOpen(true)}><FiPlus size={11} /> Add Staff Member</Pill>
+          <Pill onClick={() => setAddOpen(true)}>
+            <FiPlus size={11} /> Add Staff Member
+          </Pill>
         }
         empty="No staff yet. Add your first team member."
       />
@@ -136,7 +185,10 @@ function StaffTab({
         <AddStaffForm
           roles={roles}
           existing={users ?? []}
-          onDone={() => { setAddOpen(false); reload(); }}
+          onDone={() => {
+            setAddOpen(false);
+            reload();
+          }}
           onError={onError}
         />
       </Drawer>
@@ -145,7 +197,10 @@ function StaffTab({
 }
 
 function AddStaffForm({
-  roles, existing, onDone, onError,
+  roles,
+  existing,
+  onDone,
+  onError,
 }: {
   roles: Role[];
   existing: StaffUser[];
@@ -153,15 +208,21 @@ function AddStaffForm({
   onError: (m: string) => void;
 }) {
   const [form, setForm] = useState({
-    displayName: '', phone: '', email: '', password: '', roleId: roles[0]?.id ?? '',
+    displayName: '',
+    phone: '',
+    email: '',
+    password: '',
+    roleId: roles[0]?.id ?? '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   // field-level duplicate checks against current staff list
-  const phoneTaken = form.phone.length >= 9 &&
+  const phoneTaken =
+    form.phone.length >= 9 &&
     existing.some((u) => u.phone.replace(/\D/g, '') === form.phone.replace(/\D/g, ''));
-  const emailTaken = form.email.length > 3 &&
+  const emailTaken =
+    form.email.length > 3 &&
     existing.some((u) => u.email?.toLowerCase() === form.email.toLowerCase());
 
   const canSubmit =
@@ -176,7 +237,8 @@ function AddStaffForm({
 
   async function create() {
     if (!canSubmit) return;
-    setBusy(true); setError('');
+    setBusy(true);
+    setError('');
     try {
       await api.post('/staff', {
         ...form,
@@ -186,7 +248,9 @@ function AddStaffForm({
     } catch (e) {
       const msg = apiError(e);
       // surface API-level duplicate errors inline too
-      setError(msg); onError(msg); setBusy(false);
+      setError(msg);
+      onError(msg);
+      setBusy(false);
     }
   }
 
@@ -276,9 +340,13 @@ function AddStaffForm({
 // ── Roles tab ─────────────────────────────────────────────────────────────────
 
 function RolesTab({
-  roles, reload, onError,
+  roles,
+  reload,
+  onError,
 }: {
-  roles: Role[] | null; reload: () => void; onError: (m: string) => void;
+  roles: Role[] | null;
+  reload: () => void;
+  onError: (m: string) => void;
 }) {
   const [editing, setEditing] = useState<Role | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -289,19 +357,31 @@ function RolesTab({
     setSaving(true);
     try {
       await api.post('/roles', { name, permissions: ['loans.read'] });
-      setCreateOpen(false); setName(''); reload();
-    } catch (e) { onError(apiError(e)); }
-    finally { setSaving(false); }
+      setCreateOpen(false);
+      setName('');
+      reload();
+    } catch (e) {
+      onError(apiError(e));
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function savePermissions() {
     if (!editing) return;
     setSaving(true);
     try {
-      await api.patch(`/roles/${editing.id}`, { name: editing.name, permissions: editing.permissions });
-      setEditing(null); reload();
-    } catch (e) { onError(apiError(e)); }
-    finally { setSaving(false); }
+      await api.patch(`/roles/${editing.id}`, {
+        name: editing.name,
+        permissions: editing.permissions,
+      });
+      setEditing(null);
+      reload();
+    } catch (e) {
+      onError(apiError(e));
+    } finally {
+      setSaving(false);
+    }
   }
 
   function toggle(role: Role, perm: string) {
@@ -314,23 +394,35 @@ function RolesTab({
 
   const columns: Array<Column<Role>> = [
     {
-      key: 'name', header: 'Role',
+      key: 'name',
+      header: 'Role',
       render: (r) => (
         <b className="font-semibold">
           {r.name}
-          {r.isSystem && <span className="ml-2 text-[10px] font-normal text-ink-muted">system</span>}
+          {r.isSystem && (
+            <span className="ml-2 text-[10px] font-normal text-ink-muted">system</span>
+          )}
         </b>
       ),
     },
     {
-      key: 'perms', header: 'Permissions',
-      render: (r) => <Badge color="blue">{r.permissions.length} of {ALL_PERMISSIONS.length}</Badge>,
+      key: 'perms',
+      header: 'Permissions',
+      render: (r) => (
+        <Badge color="blue">
+          {r.permissions.length} of {ALL_PERMISSIONS.length}
+        </Badge>
+      ),
     },
     {
-      key: 'edit', header: '',
-      render: (r) => r.isSystem
-        ? <span className="text-[10.5px] text-ink-muted">locked</span>
-        : <span className="text-[11px] font-bold text-brand-600">Edit</span>,
+      key: 'edit',
+      header: '',
+      render: (r) =>
+        r.isSystem ? (
+          <span className="text-[10.5px] text-ink-muted">locked</span>
+        ) : (
+          <span className="text-[11px] font-bold text-brand-600">Edit</span>
+        ),
     },
   ];
 
@@ -341,9 +433,13 @@ function RolesTab({
         rows={roles}
         searchKeys={['name', 'permissions']}
         onRefresh={reload}
-        onRowClick={(r) => { if (!r.isSystem) setEditing({ ...r, permissions: [...r.permissions] }); }}
+        onRowClick={(r) => {
+          if (!r.isSystem) setEditing({ ...r, permissions: [...r.permissions] });
+        }}
         toolbarRight={
-          <Pill onClick={() => setCreateOpen(true)}><FiPlus size={11} /> Create Role</Pill>
+          <Pill onClick={() => setCreateOpen(true)}>
+            <FiPlus size={11} /> Create Role
+          </Pill>
         }
         empty="No roles"
       />
@@ -357,12 +453,17 @@ function RolesTab({
       >
         <div className="space-y-3">
           <Field label="Role name" required>
-            <input className={inputCls} value={name}
+            <input
+              className={inputCls}
+              value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Branch Supervisor" />
+              placeholder="e.g. Branch Supervisor"
+            />
           </Field>
           <div className="flex justify-end gap-2 border-t border-line pt-3">
-            <Pill tone="ghost" onClick={() => setCreateOpen(false)}>Cancel</Pill>
+            <Pill tone="ghost" onClick={() => setCreateOpen(false)}>
+              Cancel
+            </Pill>
             <Pill disabled={saving || name.trim().length < 2} onClick={createRole}>
               {saving ? 'Creating…' : 'Create Role'}
             </Pill>
@@ -380,7 +481,11 @@ function RolesTab({
       >
         {editing && (
           <div>
-            {(Object.entries(PERMISSION_CATALOG) as Array<[string, ReadonlyArray<{ readonly key: string; readonly label: string }>]>).map(([group, perms]) => (
+            {(
+              Object.entries(PERMISSION_CATALOG) as Array<
+                [string, ReadonlyArray<{ readonly key: string; readonly label: string }>]
+              >
+            ).map(([group, perms]) => (
               <div key={group} className="mb-4">
                 <div className="mb-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.1em] text-ink-muted">
                   {group}
@@ -388,21 +493,32 @@ function RolesTab({
                 {perms.map((p) => {
                   const on = editing.permissions.includes(p.key);
                   return (
-                    <label key={p.key}
+                    <label
+                      key={p.key}
                       className={`mb-1 flex cursor-pointer items-center justify-between rounded-[3px] border px-3 py-2 text-[12px] transition-colors ${
-                        on ? 'border-brand-100 bg-brand-50' : 'border-line bg-white hover:bg-surface'
-                      }`}>
-                      <span className={on ? 'font-semibold text-ink' : 'text-ink-2'}>{p.label}</span>
-                      <input type="checkbox" checked={on}
+                        on
+                          ? 'border-brand-100 bg-brand-50'
+                          : 'border-line bg-white hover:bg-surface'
+                      }`}
+                    >
+                      <span className={on ? 'font-semibold text-ink' : 'text-ink-2'}>
+                        {p.label}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={on}
                         onChange={() => toggle(editing, p.key)}
-                        className="accent-brand-600" />
+                        className="accent-brand-600"
+                      />
                     </label>
                   );
                 })}
               </div>
             ))}
             <div className="flex justify-end gap-2 border-t border-line pt-3">
-              <Pill tone="ghost" onClick={() => setEditing(null)}>Cancel</Pill>
+              <Pill tone="ghost" onClick={() => setEditing(null)}>
+                Cancel
+              </Pill>
               <Pill onClick={savePermissions} disabled={saving}>
                 {saving ? 'Saving…' : 'Save Permissions'}
               </Pill>

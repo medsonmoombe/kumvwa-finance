@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:kumvwa_finance/core/theme/app_fonts.dart';
 import 'package:dio/dio.dart';
 
 import 'package:kumvwa_finance/core/domain/loan_status.dart';
@@ -10,6 +10,7 @@ import 'package:kumvwa_finance/core/theme/app_colors.dart';
 import 'package:kumvwa_finance/core/utils/format.dart';
 import 'package:kumvwa_finance/core/widgets/app_badge.dart';
 import 'package:kumvwa_finance/core/widgets/app_loader.dart';
+import 'package:kumvwa_finance/core/widgets/client_dome_header.dart';
 import 'package:kumvwa_finance/core/widgets/skeleton.dart';
 import 'package:kumvwa_finance/features/auth/presentation/auth_controller.dart';
 import 'package:kumvwa_finance/features/loans/data/loan_requests_repository.dart';
@@ -145,7 +146,7 @@ class _LoanRequestDetailScreenState
             children: [
               Text(
                 '${rate.toStringAsFixed(0)}% flat',
-                style: GoogleFonts.poppins(
+                style: AppFonts.poppins(
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
                   color: AppColors.blue600,
@@ -221,20 +222,15 @@ class _LoanRequestDetailScreenState
     final async = ref.watch(loanRequestByIdProvider(widget.requestId));
 
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Loan Request'),
-            Text(
-              widget.requestId,
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w400,
-                color: AppColors.muted,
-              ),
-            ),
-          ],
+      appBar: PreferredSize(
+        preferredSize: Size.fromHeight(
+          // Back button + title + reference + the header's own padding.
+          MediaQuery.paddingOf(context).top + 132,
+        ),
+        child: ClientDomeHeader(
+          title: 'Loan Request',
+          subtitle: widget.requestId,
+          onBack: () => context.pop(),
         ),
       ),
       body: SafeArea(
@@ -294,7 +290,7 @@ class _LoanRequestDetailScreenState
             children: [
               Expanded(child: _Content(request: r)),
               // Lender-only review controls. When a borrower opens their own
-              // application they can read it — the decision belongs to the lender.
+              // application they can read it, the decision belongs to the lender.
               if (r.status == LoanRequestStatus.pending &&
                   ref.watch(authControllerProvider).session?.role == 'business')
                 Padding(
@@ -340,16 +336,12 @@ class _LoanRequestDetailScreenState
 }
 
 String _friendlyError(Object err) {
-  final message = err is ApiException
-      ? err.message
-      : err is DioException
-      ? err.message
-      : null;
-  if (message == null || message.isEmpty) return 'Please try again.';
-  if (message.toLowerCase().contains('not found')) {
-    return 'This request no longer exists.';
+  if (err is ApiException) {
+    if (err.statusCode == 404) return 'This request no longer exists.';
+    return err.message;
   }
-  return message;
+  if (err is DioException) return ApiException.fromDio(err).message;
+  return 'Something went wrong. Please try again.';
 }
 
 enum _Action { approve, reject }
@@ -395,7 +387,7 @@ class _Content extends ConsumerWidget {
                 children: [
                   Text(
                     Fmt.money(request.amount),
-                    style: GoogleFonts.poppins(
+                    style: AppFonts.poppins(
                       fontSize: 24,
                       fontWeight: FontWeight.w800,
                       color: AppColors.ink,
@@ -589,7 +581,7 @@ class _Content extends ConsumerWidget {
         children: [
           Text(
             value,
-            style: GoogleFonts.poppins(
+            style: AppFonts.poppins(
               fontSize: 17,
               fontWeight: FontWeight.w700,
               color: color,

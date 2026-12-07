@@ -6,19 +6,15 @@ import { RequirePermissions } from '../../common/guards/permissions.decorator';
 import type { TokenClaims } from '../../common/crypto/token.service';
 
 import { LoanRequestsService } from './loan-requests.service';
-import {
-  ApproveRequestDto,
-  CreateLoanRequestDto,
-  RejectRequestDto,
-} from './dto/loan-requests.dto';
+import { ApproveRequestDto, CreateLoanRequestDto, RejectRequestDto } from './dto/loan-requests.dto';
 
 // NOTE on route order: Nest registers Express routes in controller-declaration
 // order, so the LENDER controller must come before the others: its `GET /inbox`
 // must be registered before the shared `GET /:id`, otherwise a lender's
 // `/inbox` call would match `:id = 'inbox'` and be rejected. The routes are:
-//   1. Lender:  GET /loan-requests/inbox   (tenant only)
-//   2. Shared:  GET /loan-requests/:id     (client + tenant — one route so the
-//               client detail isn't shadowed by a tenant-only `:id`)
+// 1. Lender: GET /loan-requests/inbox (tenant only)
+// 2. Shared: GET /loan-requests/:id (client + tenant, one route so the
+// client detail isn't shadowed by a tenant-only `:id`)
 //   3. Client:  POST/GET /loan-requests    (client only)
 //   4. Lender:  POST :id/approve|reject    (tenant only, distinct path)
 
@@ -35,21 +31,13 @@ export class LenderLoanRequestsController {
 
   @Post(':id/approve')
   @RequirePermissions('loans.approve')
-  approve(
-    @CurrentUser() u: TokenClaims,
-    @Param('id') id: string,
-    @Body() dto: ApproveRequestDto,
-  ) {
+  approve(@CurrentUser() u: TokenClaims, @Param('id') id: string, @Body() dto: ApproveRequestDto) {
     return this.requests.approve(u.tenantId!, u.sub, id, dto);
   }
 
   @Post(':id/reject')
   @RequirePermissions('loans.reject')
-  reject(
-    @CurrentUser() u: TokenClaims,
-    @Param('id') id: string,
-    @Body() dto: RejectRequestDto,
-  ) {
+  reject(@CurrentUser() u: TokenClaims, @Param('id') id: string, @Body() dto: RejectRequestDto) {
     return this.requests.reject(u.tenantId!, u.sub, id, dto);
   }
 }

@@ -1,16 +1,9 @@
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 
 import { ENV, type Env } from '../../config/env';
-import {
-  LocalStorageDriver,
-  PRESIGN_TTL_SEC,
-} from './storage/local-storage.driver';
+import { LocalStorageDriver, PRESIGN_TTL_SEC } from './storage/local-storage.driver';
 import { S3StorageDriver } from './storage/s3-storage.driver';
-import type {
-  StorageDriver,
-  StorageSelfTest,
-  StoredObject,
-} from './storage/storage.interface';
+import type { StorageDriver, StorageSelfTest, StoredObject } from './storage/storage.interface';
 
 export { PRESIGN_TTL_SEC };
 export type { StorageSelfTest, StoredObject };
@@ -39,7 +32,7 @@ export class StorageService implements OnModuleInit {
         // BOZ certificates, logos and NRC photos on an ephemeral filesystem.
         this.logger.error(
           `STORAGE_DRIVER=local in prod writes documents to "${env.LOCAL_STORAGE_DIR}" on this instance. ` +
-            'Without a persistent volume every upload is lost on the next deploy — set STORAGE_DRIVER=s3.',
+            'Without a persistent volume every upload is lost on the next deploy: set STORAGE_DRIVER=s3.',
         );
       }
     } else {
@@ -64,6 +57,11 @@ export class StorageService implements OnModuleInit {
     return this.driver.head(key);
   }
 
+  /** First bytes of an object, for the upload signature scan. */
+  readPrefix(key: string, bytes: number): Promise<Buffer | null> {
+    return this.driver.readPrefix(key, bytes);
+  }
+
   /** On-demand re-run of the boot check, for ops without a redeploy. */
   selfTest(): Promise<StorageSelfTest> {
     return this.driver.selfTest();
@@ -77,4 +75,3 @@ export class StorageService implements OnModuleInit {
     return this.localDriver;
   }
 }
-

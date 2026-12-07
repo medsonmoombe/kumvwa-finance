@@ -61,4 +61,3 @@ export class UpdateTenantStatusDto {
   @IsIn(['pending_verification', 'active', 'rejected', 'suspended'])
   status!: 'pending_verification' | 'active' | 'rejected' | 'suspended';
 }
-

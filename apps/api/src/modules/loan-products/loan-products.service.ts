@@ -28,18 +28,13 @@ export class LoanProductsService {
 
   async create(tenantId: string, actorId: string, dto: CreateLoanProductDto) {
     if (dto.maxAmount < dto.minAmount) {
-      throw new BadRequestException(
-        'Maximum amount must be greater than or equal to the minimum',
-      );
+      throw new BadRequestException('Maximum amount must be greater than or equal to the minimum');
     }
     if (dto.maxTerm < dto.minTerm) {
-      throw new BadRequestException(
-        'Maximum term must be greater than or equal to the minimum',
-      );
+      throw new BadRequestException('Maximum term must be greater than or equal to the minimum');
     }
 
     const product = await this.prisma.loanProduct.create({
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       data: {
         tenantId,
         name: dto.name.trim(),
@@ -57,13 +52,13 @@ export class LoanProductsService {
         penaltyCapBps: dto.penaltyCapBps ?? 2000,
         repaymentStructure: dto.repaymentStructure ?? 'bullet',
         ...(dto.active !== undefined ? { active: dto.active } : {}),
-      } as any,
+      },
     });
 
     await this.audit.record({
       actorId,
       action: 'loan_product.create',
-      description: `Loan product "${product.name}" created (${product.rateBps / 100}%/mo, K${minorToKwacha(product.minAmount)}–K${minorToKwacha(product.maxAmount)})`,
+      description: `Loan product "${product.name}" created (${product.rateBps / 100}%/mo, K${minorToKwacha(product.minAmount)} to K${minorToKwacha(product.maxAmount)})`,
       entity: 'LoanProduct',
       entityId: product.id,
       tenantId,
@@ -93,12 +88,7 @@ export class LoanProductsService {
    * cross-field rules are re-checked against the *merged* values, so a
    * min-only or max-only edit can never leave the product inconsistent.
    */
-  async update(
-    tenantId: string,
-    actorId: string,
-    id: string,
-    dto: UpdateProductDto,
-  ) {
+  async update(tenantId: string, actorId: string, id: string, dto: UpdateProductDto) {
     const product = await this.prisma.loanProduct.findUnique({ where: { id } });
     if (!product || product.tenantId !== tenantId) {
       throw new NotFoundException('Product not found');
@@ -111,25 +101,18 @@ export class LoanProductsService {
     const minTerm = dto.minTerm ?? product.minTerm;
     const maxTerm = dto.maxTerm ?? product.maxTerm;
     if (minAmount > maxAmount) {
-      throw new BadRequestException(
-        'Maximum amount must be greater than or equal to the minimum',
-      );
+      throw new BadRequestException('Maximum amount must be greater than or equal to the minimum');
     }
     if (minTerm > maxTerm) {
-      throw new BadRequestException(
-        'Maximum term must be greater than or equal to the minimum',
-      );
+      throw new BadRequestException('Maximum term must be greater than or equal to the minimum');
     }
 
     const updated = await this.prisma.loanProduct.update({
       where: { id: product.id },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       data: {
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
         ...(dto.code !== undefined ? { code: dto.code.trim() || null } : {}),
-        ...(dto.description !== undefined
-          ? { description: dto.description.trim() || null }
-          : {}),
+        ...(dto.description !== undefined ? { description: dto.description.trim() || null } : {}),
         ...(dto.rateBps !== undefined ? { rateBps: dto.rateBps } : {}),
         ...(dto.minAmount !== undefined ? { minAmount } : {}),
         ...(dto.maxAmount !== undefined ? { maxAmount } : {}),
@@ -142,17 +125,11 @@ export class LoanProductsService {
         ...(dto.originationFeeBps !== undefined
           ? { originationFeeBps: dto.originationFeeBps }
           : {}),
-        ...(dto.feeTreatment !== undefined
-          ? { feeTreatment: dto.feeTreatment }
-          : {}),
-        ...(dto.penaltyBpsPerDay !== undefined
-          ? { penaltyBpsPerDay: dto.penaltyBpsPerDay }
-          : {}),
-        ...(dto.penaltyCapBps !== undefined
-          ? { penaltyCapBps: dto.penaltyCapBps }
-          : {}),
+        ...(dto.feeTreatment !== undefined ? { feeTreatment: dto.feeTreatment } : {}),
+        ...(dto.penaltyBpsPerDay !== undefined ? { penaltyBpsPerDay: dto.penaltyBpsPerDay } : {}),
+        ...(dto.penaltyCapBps !== undefined ? { penaltyCapBps: dto.penaltyCapBps } : {}),
         ...(dto.active !== undefined ? { active: dto.active } : {}),
-      } as any,
+      },
     });
 
     await this.audit.record({
@@ -162,7 +139,7 @@ export class LoanProductsService {
       entity: 'LoanProduct',
       entityId: product.id,
       tenantId,
-      diff: dto as object,
+      diff: dto,
     });
 
     return this.toJson(updated);

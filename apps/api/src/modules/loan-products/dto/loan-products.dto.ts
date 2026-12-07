@@ -24,13 +24,13 @@ export class CreateLoanProductDto {
   @MaxLength(20)
   code?: string;
 
-  /** Internal note for staff — clients never see this. */
+  /** Internal note for staff, clients never see this. */
   @IsOptional()
   @IsString()
   @MaxLength(300)
   description?: string;
 
-  /** Basis points — 15% = 1500. */
+  /** Basis points, 15% = 1500. */
   @IsInt()
   @Min(0)
   @Max(10000, { message: 'Rate cannot exceed 100%' })
@@ -93,14 +93,14 @@ export class CreateLoanProductDto {
   @IsIn(['bullet', 'installments'])
   repaymentStructure?: string;
 
-  /** Active on creation — defaults to true if omitted. */
+  /** Active on creation, defaults to true if omitted. */
   @IsOptional()
   @IsBoolean()
   active?: boolean;
 }
 
 /**
- * C2: partial edit. Every field is optional — the service merges the patch
+ * C2: partial edit. Every field is optional, the service merges the patch
  * over the stored product and re-validates the cross-field rules
  * (min ≤ max amount, min ≤ max term) itself.
  */
@@ -183,4 +183,3 @@ export class UpdateProductDto {
   @IsBoolean()
   active?: boolean;
 }
-

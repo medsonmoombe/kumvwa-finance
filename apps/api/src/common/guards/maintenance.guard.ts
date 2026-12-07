@@ -1,4 +1,10 @@
-import { CanActivate, ExecutionContext, HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  HttpException,
+  HttpStatus,
+  Injectable,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
 import { PlatformService } from '../../modules/admin/platform.service';
@@ -18,7 +24,9 @@ export class MaintenanceGuard implements CanActivate {
     ]);
     if (isPublic) return true; // health, docs, login still answer
 
-    const { user } = context.switchToHttp().getRequest();
+    const user = context
+      .switchToHttp()
+      .getRequest<{ user?: { role?: string; permissions?: string[] } }>().user;
     if (user?.role === 'platform_admin' || user?.permissions?.includes('*')) return true;
 
     const maintenance = await this.platform.getFlag('maintenance_mode');
@@ -27,7 +35,10 @@ export class MaintenanceGuard implements CanActivate {
       // incident need different messages, and support reads this one.
       const message = await this.platform.value<string>('maintenance_message');
       throw new HttpException(
-        { message: message || 'Kumvwa is in scheduled maintenance. Please try again shortly.', code: 'MAINTENANCE' },
+        {
+          message: message || 'Kumvwa is in scheduled maintenance. Please try again shortly.',
+          code: 'MAINTENANCE',
+        },
         HttpStatus.SERVICE_UNAVAILABLE,
       );
     }

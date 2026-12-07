@@ -21,7 +21,7 @@ export class CreateLoanRequestDto {
 
   @IsInt()
   @Min(1)
-  @Max(12, { message: 'Repayment term must be 1–12 months' })
+  @Max(12, { message: 'Repayment term must be 1 to 12 months' })
   termCount!: number;
 
   @IsString()
@@ -49,7 +49,7 @@ export class ApproveRequestDto {
 export class RejectRequestDto {
   @IsString()
   @MinLength(10, {
-    message: 'Feedback must be at least 10 characters — the client will read it',
+    message: 'Feedback must be at least 10 characters: the client will read it',
   })
   @MaxLength(500)
   feedback!: string;

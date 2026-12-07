@@ -6,7 +6,7 @@
  * database has none, and `prisma/seed.ts` seeds a fresh one. When the copy is
  * updated here, both paths pick it up.
  *
- * Publishing is versioned, never in-place — `TermsAcceptance` rows point at the
+ * Publishing is versioned, never in-place, `TermsAcceptance` rows point at the
  * exact version a user agreed to, so amending the text means publishing a new
  * version, which the console forces users to re-accept. That is why this file
  * describes v1 and editing it only affects installations that have never
@@ -20,10 +20,7 @@
 
 export type LegalDocumentKind = 'terms' | 'privacy';
 
-export const LEGAL_DOCUMENT_KINDS: readonly LegalDocumentKind[] = [
-  'terms',
-  'privacy',
-];
+export const LEGAL_DOCUMENT_KINDS: readonly LegalDocumentKind[] = ['terms', 'privacy'];
 
 export const LEGAL_DOCUMENT_TITLES: Record<LegalDocumentKind, string> = {
   terms: 'Terms of Service',
@@ -34,7 +31,7 @@ export function isLegalDocumentKind(v: string): v is LegalDocumentKind {
   return (LEGAL_DOCUMENT_KINDS as readonly string[]).includes(v);
 }
 
-const TERMS_V1 = `KUMVWA FINANCE — PLATFORM TERMS OF SERVICE
+const TERMS_V1 = `KUMVWA FINANCE PLATFORM TERMS OF SERVICE
 Version 1
 
 These terms govern your use of Kumvwa Finance, a software platform operated by
@@ -109,7 +106,7 @@ Tribunal established under it.
 Kumvwa Finance, Lusaka, Zambia. Support is available in the platform or at
 support@kumvwa.co.zm.`;
 
-const PRIVACY_V1 = `KUMVWA FINANCE — PRIVACY POLICY
+const PRIVACY_V1 = `KUMVWA FINANCE PRIVACY POLICY
 Version 1
 
 This policy explains what personal data Kumvwa Finance collects, why, and what
@@ -125,17 +122,17 @@ controller for data about your own account, sign-in, and use of the platform.
 
 2. DATA WE COLLECT
 a. Identity and contact data: name, national registration or identification
-   number where required, phone number, email address, business name and
-   registration details, and profile photograph.
+ number where required, phone number, email address, business name and
+ registration details, and profile photograph.
 b. Account and security data: sign-in credentials (stored as a one-way hash),
-   device and session information, and sign-in records.
+ device and session information, and sign-in records.
 c. Financial data: loan amounts, interest, fees, penalties, repayment amounts,
-   dates, outstanding balances, and payment method references.
+ dates, outstanding balances, and payment method references.
 d. Content you upload: profile photographs, business logos, and documents.
 e. Technical data: IP address, device identifiers, error and diagnostic logs,
-   and the pages you use.
+ and the pages you use.
 f. Communications: messages between lenders and borrowers made through the
-   platform, and support correspondence.
+ platform, and support correspondence.
 
 We do not ask for and do not want your bank PIN or full card number. Repayment
 instructions and references are shared with you by the lender directly.
@@ -151,7 +148,7 @@ To meet legal obligations: prudential, tax and record-keeping requirements of
 the Bank of Zambia and the Registrar of Companies, and the Act.
 
 For our legitimate interests: fraud prevention, security, and improving the
-platform — using aggregated or de-identified information wherever possible.
+platform, using aggregated or de-identified information wherever possible.
 
 To send service messages about your loan, repayments, or account. Marketing
 communications are sent only where you have asked for them, and you can stop
@@ -166,13 +163,13 @@ submit health, religious, or political data.
 5. WHO WE SHARE IT WITH
 The lender you are linked to, for your loan and repayment. Service providers who
 host, secure, or support the platform, under contract and only as needed. A
-lender's professional advisers. Authorities, where the law requires it — for
+lender's professional advisers. Authorities, where the law requires it, for
 example, a lawful order of a Tribunal or court. We do not sell personal data.
 
 6. WHERE IT IS STORED AND KEPT
 Data is stored on servers located in Zambia and, where necessary, in the region,
 with access restricted by role and logged. Financial records are retained for the
-period required of lenders by law — commonly at least six years — and account
+period required of lenders by law, commonly at least six years, and account
 records for as long as needed to resolve disputes.
 
 7. YOUR RIGHTS

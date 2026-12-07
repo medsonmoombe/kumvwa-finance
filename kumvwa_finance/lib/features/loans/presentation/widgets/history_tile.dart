@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:kumvwa_finance/core/widgets/image_decode.dart';
+import 'package:kumvwa_finance/core/theme/app_fonts.dart';
 
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
 
@@ -70,6 +71,7 @@ class HistoryTile extends StatelessWidget {
                               avatarImageUrl!,
                               width: 36,
                               height: 36,
+                              cacheWidth: decodeWidthFor(context, 36),
                               fit: BoxFit.cover,
                               errorBuilder: (_, _, _) => Text(
                                 avatarInitials,
@@ -131,7 +133,7 @@ class HistoryTile extends StatelessWidget {
                 children: [
                   Text(
                     amount,
-                    style: GoogleFonts.poppins(
+                    style: AppFonts.poppins(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w800,
                       color: AppColors.ink,

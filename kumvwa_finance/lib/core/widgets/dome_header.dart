@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
 import 'package:kumvwa_finance/core/theme/app_effects.dart';
@@ -41,8 +42,48 @@ class DomeHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The banner is dark, so the clock and battery must be light. This lives
+    // here rather than per screen: without it every header added from now on
+    // would ship with unreadable status icons.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+      ),
+      child: _DomeSurface(
+        gradient: gradient ?? AppGradients.navy,
+        blobs: blobs,
+        blobOpacity: blobOpacity,
+        padding: padding,
+        small: small,
+        child: child,
+      ),
+    );
+  }
+}
+
+class _DomeSurface extends StatelessWidget {
+  const _DomeSurface({
+    required this.child,
+    required this.small,
+    required this.gradient,
+    required this.blobs,
+    required this.blobOpacity,
+    required this.padding,
+  });
+
+  final Widget child;
+  final bool small;
+  final Gradient? gradient;
+  final bool blobs;
+  final double blobOpacity;
+  final EdgeInsets? padding;
+
+  @override
+  Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: BoxDecoration(gradient: gradient ?? AppGradients.dome),
+      decoration: BoxDecoration(gradient: gradient),
       child: Stack(
         children: [
           if (blobs) _DomeBlobs(opacity: blobOpacity),
@@ -122,13 +163,18 @@ class DomeTitle extends StatelessWidget {
     this.onBack,
     this.trailing,
     this.centerTitle = false,
+    this.eyebrow = 'KUMVWA FINANCE',
   });
 
   final String title;
   final String? subtitle;
+
+  /// Small gold label above the title. Defaults to the brand line so a dome
+  /// built straight from [DomeTitle] still gets it.
+  final String eyebrow;
   final VoidCallback? onBack;
 
-  /// Right-hand action in the title row — used by the notifications header for
+  /// Right-hand action in the title row, used by the notifications header for
   /// its "Mark all read" link.
   final Widget? trailing;
 
@@ -142,6 +188,13 @@ class DomeTitle extends StatelessWidget {
           ? CrossAxisAlignment.center
           : CrossAxisAlignment.start,
       children: [
+        if (eyebrow.trim().isNotEmpty) ...[
+          Text(
+            eyebrow.toUpperCase(),
+            style: AppText.eyebrow.copyWith(color: AppColors.goldAccent),
+          ),
+          const SizedBox(height: 5),
+        ],
         Text(title, style: AppText.domeTitle),
         if (subtitle != null) ...[
           const SizedBox(height: 3),
@@ -203,6 +256,44 @@ class DomeBackButton extends StatelessWidget {
             size: 22,
             color: Colors.white,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A circular translucent action for a dome header's right-hand slot, the peer
+/// of [DomeBackButton], so an "add" or "alerts" control reads as part of the
+/// same chrome instead of as a one-off container.
+class DomeActionButton extends StatelessWidget {
+  const DomeActionButton({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    this.tooltip,
+  });
+
+  final IconData icon;
+  final VoidCallback onTap;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            color: Color(0x29FFFFFF),
+          ),
+          child: Icon(icon, size: 19, color: Colors.white),
         ),
       ),
     );
@@ -300,8 +391,8 @@ class _DomeDelegate extends MultiChildLayoutDelegate {
   @override
   void performLayout(Size size) {
     // The header takes its natural height; the body gets everything left over.
-    // The width must be TIGHT: with only a loose max-width the header — a
-    // gradient box wrapping content-sized text — shrinks to its child's
+    // The width must be TIGHT: with only a loose max-width the header, a
+    // gradient box wrapping content-sized text, shrinks to its child's
     // natural width instead of spanning the screen (the dome only reached as
     // far as its title). Height stays unbounded so the header keeps its own
     // height rather than expanding to fill the viewport.

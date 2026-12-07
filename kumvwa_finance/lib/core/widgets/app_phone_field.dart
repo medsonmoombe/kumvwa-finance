@@ -95,7 +95,9 @@ class _AppPhoneFieldState extends State<AppPhoneField> {
     return FormField<String>(
       key: widget.formFieldKey,
       initialValue: widget.controller.text,
-      autovalidateMode: AutovalidateMode.onUserInteraction,
+      // Validate on submit only: flagging a number while it is still being
+      // typed turns a half-typed phone number into an error state.
+      autovalidateMode: AutovalidateMode.disabled,
       validator: (value) {
         // The controller is the source of truth; FormField's own value is a
         // one-time snapshot that would never see what the user typed.
@@ -106,7 +108,7 @@ class _AppPhoneFieldState extends State<AppPhoneField> {
         final error =
             _trimmed(widget.error) ?? (state.hasError ? state.errorText : null);
         _resolvedError = error;
-        return _body(error);
+        return _body(error, state);
       },
     );
   }
@@ -116,7 +118,7 @@ class _AppPhoneFieldState extends State<AppPhoneField> {
     return (v == null || v.isEmpty) ? null : v;
   }
 
-  Widget _body(String? error) {
+  Widget _body(String? error, FormFieldState<String> state) {
     final bad = error != null;
     final focused = _focus.hasFocus;
 
@@ -146,7 +148,20 @@ class _AppPhoneFieldState extends State<AppPhoneField> {
             autofocus: widget.autofocus,
             textInputAction: TextInputAction.next,
             keyboardType: TextInputType.phone,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(9),
+            ],
+            // The package's own length check raises "Invalid Mobile Number"
+            // through an inner FormField that the screen's Form also validates.
+            // Our form decides when a number is wrong, so the package's check
+            // and its message are switched off.
+            disableLengthCheck: true,
+            autovalidateMode: AutovalidateMode.disabled,
+            onChanged: (_) {
+              // Editing clears the previous verdict; it is re-checked on submit.
+              if (state.hasError) state.reset();
+            },
             // Locked to Zambia: the only country a Kumvwa number can be, and
             // the only one offered. A user who taps the flag gets a one-row
             // picker, which is honest about there being nothing to choose.
@@ -155,10 +170,17 @@ class _AppPhoneFieldState extends State<AppPhoneField> {
             onCountryChanged: (_) {},
             showDropdownIcon: false,
             dropdownIconPosition: IconPosition.leading,
-            flagsButtonMargin: const EdgeInsets.only(right: 7),
+            // The package already pads the dial code by 8dp before the input
+            // and by 4dp at the frame's edge; an extra margin here left a
+            // 19dp hole between "+260" and the number.
+            flagsButtonMargin: EdgeInsets.zero,
             flagsButtonPadding: EdgeInsets.zero,
+            // The dial code is laid out by the decoration's prefix slot, which
+            // centres itself. Without this the editable text sits at the top of
+            // the same box, a dozen pixels above the "+260" it follows.
+            textAlignVertical: TextAlignVertical.center,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 13,
               fontWeight: widget.controller.text.isEmpty
                   ? FontWeight.w400
                   : FontWeight.w600,
@@ -166,7 +188,7 @@ class _AppPhoneFieldState extends State<AppPhoneField> {
               height: 1.3,
             ),
             dropdownTextStyle: TextStyle(
-              fontSize: 11.5,
+              fontSize: 13,
               fontWeight: FontWeight.w600,
               color: widget.enabled ? AppColors.ink : AppColors.muted,
             ),
@@ -181,7 +203,7 @@ class _AppPhoneFieldState extends State<AppPhoneField> {
               focusedBorder: InputBorder.none,
               hintText: widget.hint,
               hintStyle: const TextStyle(
-                fontSize: 11.5,
+                fontSize: 13,
                 fontWeight: FontWeight.w400,
                 color: AppColors.muted,
               ),

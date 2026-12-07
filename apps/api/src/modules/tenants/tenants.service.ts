@@ -1,11 +1,12 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 
 import { NrcCryptoService } from '../../common/crypto/nrc-crypto.service';
+import {
+  isRequirementKey,
+  isValidCustomFieldKey,
+  resolveRequirements,
+} from '../../common/requirements/profile-requirements';
 import { PrismaService } from '../../infra/prisma.module';
 import { AuditService } from '../audit/audit.service';
 import { FilesService } from '../files/files.service';
@@ -16,6 +17,7 @@ import type {
   SubmitVerificationDto,
   UpdateApplicationDto,
   UpdateBrandingDto,
+  UpdateRequirementsDto,
 } from './dto/tenants.dto';
 
 /** Hand-written structural row type — house style (see LoanRequestsService). */
@@ -114,13 +116,9 @@ export class TenantsService {
   /**
    * Step 1 of the BOZ gate: the owner uploads a certificate + their NRC and
    * the tenant enters `pending_verification` for admin review. Already-active
-   * tenants can't re-submit — that would un-verify a live lending account.
+   * tenants can't re-submit, that would un-verify a live lending account.
    */
-  async submitVerification(
-    tenantId: string,
-    actorId: string,
-    dto: SubmitVerificationDto,
-  ) {
+  async submitVerification(tenantId: string, actorId: string, dto: SubmitVerificationDto) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
       select: { id: true, status: true, name: true },
@@ -130,9 +128,7 @@ export class TenantsService {
       throw new BadRequestException('This business is already verified');
     }
     if (tenant.status === 'suspended') {
-      throw new BadRequestException(
-        'This account is suspended — contact Kumvwa support',
-      );
+      throw new BadRequestException('This account is suspended: contact Kumvwa support');
     }
 
     const file = await this.prisma.file.findUnique({
@@ -195,7 +191,7 @@ export class TenantsService {
       entity: 'Tenant',
       entityId: tenantId,
       tenantId,
-      // Never log the NRC itself — the fact that one was supplied is enough.
+      // Never log the NRC itself, the fact that one was supplied is enough.
       diff: { fileId: file.id, ownerNrcSupplied: true },
     });
     await this.prisma.tenantReviewEvent.create({
@@ -224,20 +220,14 @@ export class TenantsService {
   }
 
   /** A rejected lender can return to the review queue without a BOZ upload. */
-  async resubmitVerification(
-    tenantId: string,
-    actorId: string,
-    dto: ResubmitVerificationDto,
-  ) {
+  async resubmitVerification(tenantId: string, actorId: string, dto: ResubmitVerificationDto) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
       select: { id: true, status: true, name: true },
     });
     if (!tenant) throw new NotFoundException('Tenant not found');
     if (tenant.status !== 'rejected') {
-      throw new BadRequestException(
-        'Only a rejected business can be resubmitted for review',
-      );
+      throw new BadRequestException('Only a rejected business can be resubmitted for review');
     }
 
     await this.prisma.tenant.update({
@@ -285,11 +275,7 @@ export class TenantsService {
   }
 
   /** Rejected lenders can correct their complete business application. */
-  async updateRejectedApplication(
-    tenantId: string,
-    actorId: string,
-    dto: UpdateApplicationDto,
-  ) {
+  async updateRejectedApplication(tenantId: string, actorId: string, dto: UpdateApplicationDto) {
     const existing = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
       select: { id: true, status: true },
@@ -358,11 +344,7 @@ export class TenantsService {
    * Branding + business info. Same shape as `publicInfo` so the console's
    * live preview can reuse the public endpoint verbatim.
    */
-  async updateBranding(
-    tenantId: string,
-    actorId: string,
-    dto: UpdateBrandingDto,
-  ) {
+  async updateBranding(tenantId: string, actorId: string, dto: UpdateBrandingDto) {
     const data: Prisma.TenantUpdateInput = {};
     if (dto.primaryColor !== undefined) data.primaryColor = dto.primaryColor;
     if (dto.tagline !== undefined) data.tagline = dto.tagline;
@@ -377,12 +359,7 @@ export class TenantsService {
       const f = await this.prisma.file.findUnique({
         where: { id: dto.logoFileId },
       });
-      if (
-        !f ||
-        f.tenantId !== tenantId ||
-        f.kind !== 'tenant_logo' ||
-        f.checksum === ''
-      ) {
+      if (!f || f.tenantId !== tenantId || f.kind !== 'tenant_logo' || f.checksum === '') {
         throw new BadRequestException('Logo must be an uploaded tenant_logo file');
       }
       data.logoFile = { connect: { id: f.id } };
@@ -440,10 +417,77 @@ export class TenantsService {
       logoUrl: t.logoFile
         ? await this.files.presignGet(t.logoFile.storageKey, t.logoFile.mime)
         : null,
-      terms: t.terms[0]
-        ? { version: t.terms[0].version, body: t.terms[0].body }
-        : null,
+      terms: t.terms[0] ? { version: t.terms[0].version, body: t.terms[0].body } : null,
     };
+  }
+
+  /** The lender's checklist, with platform defaults when they never saved. */
+  async profileRequirements(tenantId: string) {
+    const rows = await this.prisma.lenderRequirement.findMany({
+      where: { tenantId },
+    });
+    return { items: resolveRequirements(rows) };
+  }
+
+  /**
+   * Replaces the whole checklist. Delete-then-insert inside one transaction:
+   * a lender removing a field must not leave a stale row behind, and a
+   * half-applied list would gate borrowers on something the console no longer
+   * shows.
+   */
+  async updateProfileRequirements(tenantId: string, actorId: string, dto: UpdateRequirementsDto) {
+    const seen = new Set<string>();
+    for (const item of dto.items) {
+      if (seen.has(item.field)) {
+        throw new BadRequestException(`Duplicate requirement: ${item.field}`);
+      }
+      seen.add(item.field);
+
+      // A lender's own field needs a machine key AND something to show the
+      // borrower. Catalogue keys are reserved, so a custom field can never
+      // shadow one the app already renders.
+      const custom = !isRequirementKey(item.field);
+      if (custom && !isValidCustomFieldKey(item.field)) {
+        throw new BadRequestException(`Invalid custom field key: ${item.field}`);
+      }
+      if (custom && !item.label?.trim()) {
+        throw new BadRequestException(`Give the custom field "${item.field}" a label`);
+      }
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.lenderRequirement.deleteMany({ where: { tenantId } }),
+      this.prisma.lenderRequirement.createMany({
+        data: dto.items.map((item, index) => {
+          const custom = !isRequirementKey(item.field);
+          return {
+            tenantId,
+            field: item.field,
+            required: item.required,
+            note: item.note?.trim() || null,
+            label: custom ? item.label!.trim() : null,
+            custom,
+            kind: custom ? (item.kind ?? 'text') : 'text',
+            sortOrder: item.sortOrder ?? index,
+          };
+        }),
+      }),
+    ]);
+
+    await this.audit.record({
+      actorId,
+      action: 'tenant.requirements.update',
+      description: `Updated the borrower requirements (${dto.items
+        .filter((i) => i.required)
+        .map((i) => i.field)
+        .join(', ')}).`,
+      entity: 'Tenant',
+      entityId: tenantId,
+      tenantId,
+      diff: { required: dto.items.filter((i) => i.required).map((i) => i.field) },
+    });
+
+    return this.profileRequirements(tenantId);
   }
 
   async publicInfo(tenantId: string) {
@@ -471,9 +515,7 @@ export class TenantsService {
       logoUrl: t.logoFile
         ? await this.files.presignGet(t.logoFile.storageKey, t.logoFile.mime)
         : null,
-      terms: t.terms[0]
-        ? { version: t.terms[0].version, body: t.terms[0].body }
-        : null,
+      terms: t.terms[0] ? { version: t.terms[0].version, body: t.terms[0].body } : null,
       product: p
         ? {
             id: p.id,
@@ -506,13 +548,9 @@ export class TenantsService {
         note: event.note,
         changes: event.changes,
         createdAt: event.createdAt,
-        actor: event.actor
-          ? { name: event.actor.displayName, role: event.actor.role }
-          : null,
+        actor: event.actor ? { name: event.actor.displayName, role: event.actor.role } : null,
       })),
-      rejectionCount: t.reviewEvents.filter(
-        (event) => event.action === 'rejected',
-      ).length,
+      rejectionCount: t.reviewEvents.filter((event) => event.action === 'rejected').length,
       bozSubmittedAt: t.bozSubmittedAt,
       bozFile: t.bozFile,
       createdAt: t.createdAt,

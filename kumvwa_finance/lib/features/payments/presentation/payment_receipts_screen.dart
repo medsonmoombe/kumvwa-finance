@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'package:kumvwa_finance/core/network/api_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:kumvwa_finance/core/navigation/back.dart';
 import 'package:kumvwa_finance/core/network/api_exception.dart';
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
 import 'package:kumvwa_finance/core/theme/app_effects.dart';
@@ -26,77 +30,128 @@ class PaymentReceiptsScreen extends ConsumerWidget {
   final String? loanId;
   final String? loanRef;
 
+  /// Receipts are PDFs served by the API behind a short-lived signed link, so
+  /// they open in the system viewer rather than being drawn in the app.
+  Future<void> _openReceipt(
+    BuildContext context,
+    WidgetRef ref,
+    PaymentIntent payment,
+  ) async {
+    try {
+      final res = await ref
+          .read(apiClientProvider)
+          .getA('/documents/payments/${payment.id}/receipt/link');
+      final url = (res.data as Map<String, dynamic>)['url'] as String?;
+      if (url == null || url.isEmpty) throw StateError('No receipt link');
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not open that receipt. Check your connection and try again.',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(paymentReceiptsProvider);
 
     return Scaffold(
       backgroundColor: AppColors.bg,
-      body: SafeArea(
-        child: RefreshIndicator(
-          color: AppColors.blue600,
-          onRefresh: () async => ref.invalidate(paymentReceiptsProvider),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.zero,
-            children: [
-              ClientDomeHeader(
+      body: RefreshIndicator(
+        color: AppColors.blue500,
+        onRefresh: () async => ref.invalidate(paymentReceiptsProvider),
+        // Receipts accumulate for the life of the account, so the page builds
+        // only the rows on screen instead of materialising the whole history.
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(
+              child: ClientDomeHeader(
                 title: 'Payment receipts',
                 subtitle: loanRef != null
-                    ? 'Payments on $loanRef'
-                    : 'Your payment history',
-                onBack: () => Navigator.of(context).maybePop(),
+                    ? 'Receipts and payment records for $loanRef'
+                    : 'Review your payment receipts and transaction records',
+                onBack: () => popOrGoHome(context),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                child: async.when(
-                  loading: () => Column(
-                    children: List.generate(
-                      5,
-                      (_) => const Padding(
-                        padding: EdgeInsets.only(bottom: 10),
-                        child: Skeleton(
-                          width: double.infinity,
-                          height: 74,
-                          radius: 15,
-                        ),
-                      ),
-                    ),
-                  ),
-                  error: (e, _) => _ErrorCard(
-                    label: 'Could not load your receipts',
-                    detail: describeApiError(e),
-                    onRetry: () => ref.invalidate(paymentReceiptsProvider),
-                  ),
-                  data: (all) {
-                    final items = loanId == null
-                        ? all
-                        : all.where((p) => p.loanId == loanId).toList();
-                    if (items.isEmpty) {
-                      return _EmptyCard(
-                        message: loanId == null
-                            ? 'No payments yet. When you pay an installment, '
-                                  'the receipt appears here.'
-                            : 'No payments recorded on this loan yet.',
-                      );
-                    }
-                    return Column(
-                      children: [
-                        _Summary(count: items.length, items: items),
-                        const SizedBox(height: 12),
-                        for (final p in items) ...[
-                          _ReceiptTile(payment: p),
-                          const SizedBox(height: 9),
-                        ],
-                      ],
-                    );
-                  },
-                ),
+            ),
+            _body(ref, async),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _body(WidgetRef ref, AsyncValue<List<PaymentIntent>> async) {
+    return async.when(
+      loading: () => SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          child: Column(
+            children: List.generate(
+              5,
+              (_) => const Padding(
+                padding: EdgeInsets.only(bottom: 10),
+                child: Skeleton(width: double.infinity, height: 74, radius: 15),
               ),
-            ],
+            ),
           ),
         ),
       ),
+      error: (e, _) => SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          child: _ErrorCard(
+            label: 'Could not load your receipts',
+            detail: describeApiError(e),
+            onRetry: () => ref.invalidate(paymentReceiptsProvider),
+          ),
+        ),
+      ),
+      data: (all) {
+        final items = loanId == null
+            ? all
+            : all.where((p) => p.loanId == loanId).toList();
+        if (items.isEmpty) {
+          return SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+              child: _EmptyCard(
+                message: loanId == null
+                    ? 'No payments yet. When you pay an installment, '
+                          'the receipt appears here.'
+                    : 'No payments recorded on this loan yet.',
+              ),
+            ),
+          );
+        }
+        return SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          sliver: SliverList.builder(
+            itemCount: items.length + 1,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _Summary(count: items.length, items: items),
+                );
+              }
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 9),
+                child: _ReceiptTile(
+                  payment: items[index - 1],
+                  onOpenReceipt: () =>
+                      _openReceipt(context, ref, items[index - 1]),
+                ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }
@@ -182,9 +237,10 @@ class _Stat extends StatelessWidget {
 }
 
 class _ReceiptTile extends StatelessWidget {
-  const _ReceiptTile({required this.payment});
+  const _ReceiptTile({required this.payment, required this.onOpenReceipt});
 
   final PaymentIntent payment;
+  final VoidCallback onOpenReceipt;
 
   @override
   Widget build(BuildContext context) {
@@ -280,6 +336,17 @@ class _ReceiptTile extends StatelessWidget {
                 fontSize: 11,
                 height: 1.4,
                 color: AppColors.muted,
+              ),
+            ),
+          ],
+          if (payment.status.isPaid) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: onOpenReceipt,
+                icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+                label: const Text('View receipt'),
               ),
             ),
           ],

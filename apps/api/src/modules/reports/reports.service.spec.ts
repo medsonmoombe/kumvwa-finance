@@ -50,13 +50,15 @@ function summarySetup(
     },
     repayment: {
       // Two aggregates share this method: this-month cash vs collected interest.
-      aggregate: jest.fn().mockImplementation((args: { _sum?: object }) =>
-        Promise.resolve(
-          args?._sum && 'interestMinor' in args._sum
-            ? { _sum: { interestMinor: 15_000n } }
-            : { _sum: { amount: 12_000n } },
+      aggregate: jest
+        .fn()
+        .mockImplementation((args: { _sum?: object }) =>
+          Promise.resolve(
+            args?._sum && 'interestMinor' in args._sum
+              ? { _sum: { interestMinor: 15_000n } }
+              : { _sum: { amount: 12_000n } },
+          ),
         ),
-      ),
     },
   };
   return { service: new ReportsService(asPrisma(prisma), stubStorage), prisma };
@@ -145,9 +147,7 @@ describe('ReportsService.monthly', () => {
   const monthKey = (back: number): string => {
     // The ZAMBIAN month, matching the service's bucketing.
     const z = businessNow();
-    return new Date(
-      Date.UTC(z.getUTCFullYear(), z.getUTCMonth() - back, 1),
-    )
+    return new Date(Date.UTC(z.getUTCFullYear(), z.getUTCMonth() - back, 1))
       .toISOString()
       .slice(0, 7);
   };
@@ -249,9 +249,7 @@ describe('ReportsService.par', () => {
     return {
       totalDue: amount,
       paidAmount: 0n,
-      installments: [
-        { dueDate: daysAgo(daysLate), amount, paidAmount: 0n, penaltyMinor },
-      ],
+      installments: [{ dueDate: daysAgo(daysLate), amount, paidAmount: 0n, penaltyMinor }],
     };
   }
 
@@ -267,13 +265,13 @@ describe('ReportsService.par', () => {
     expect(res.par30Pct).toBe(0);
   });
 
-  it('keeps 1–30 days late out of PAR-30', async () => {
+  it('keeps 1 to 30 days late out of PAR-30', async () => {
     const { service } = parSetup([loan(15)]);
 
     const res = await service.par('t1');
 
     expect(res.buckets.d1_30).toBe('10000');
-    // PAR-30 deliberately starts at 31 days — 1–30 days is not "at risk" yet.
+    // PAR-30 deliberately starts at 31 days, 1 to 30 days is not "at risk" yet.
     expect(res.par30Minor).toBe('0');
     expect(res.par30Pct).toBe(0);
   });
@@ -288,7 +286,7 @@ describe('ReportsService.par', () => {
     expect(thirtyOne.par30Pct).toBe(100);
   });
 
-  it('ages into the 61–90 and 90+ buckets', async () => {
+  it('ages into the 61 to 90 and 90+ buckets', async () => {
     const sixty = await parSetup([loan(60)]).service.par('t1');
     const ninety = await parSetup([loan(90)]).service.par('t1');
     const ninetyOne = await parSetup([loan(91)]).service.par('t1');
@@ -313,7 +311,7 @@ describe('ReportsService.par', () => {
 
     const res = await service.par('t1');
 
-    // 75 days → 61–90, and the loan's WHOLE outstanding follows that bucket.
+    // 75 days → 61 to 90, and the loan's WHOLE outstanding follows that bucket.
     expect(res.buckets.d61_90).toBe('30000');
     expect(res.buckets.d1_30).toBe('0');
     expect(res.buckets.current).toBe('0');

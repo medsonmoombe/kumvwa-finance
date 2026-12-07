@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kumvwa_finance/core/widgets/image_decode.dart';
 
 import 'package:kumvwa_finance/core/utils/format.dart';
 import 'package:kumvwa_finance/features/auth/presentation/lender_branding.dart';
@@ -34,6 +35,7 @@ class LenderAvatar extends StatelessWidget {
                 theme.logoUrl!,
                 width: size,
                 height: size,
+                cacheWidth: decodeWidthFor(context, size),
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => _initials(size),
               ),

@@ -1,22 +1,15 @@
-import {
-  asAudit,
-  asNrc,
-  asPrisma,
-  auditMock,
-  callData,
-  nrcMock,
-} from '../../testing/mocks';
+import { asAudit, asNrc, asPrisma, auditMock, callData, nrcMock } from '../../testing/mocks';
 import { ComplianceService } from './compliance.service';
 
 function setup(overrides: { blocking?: number; client?: unknown } = {}) {
   const prisma = {
     loan: { count: jest.fn().mockResolvedValue(overrides.blocking ?? 0) },
     client: {
-      findUnique: jest.fn().mockResolvedValue(
-        overrides.client === undefined
-          ? { id: 'c1', user: { id: 'u1' } }
-          : overrides.client,
-      ),
+      findUnique: jest
+        .fn()
+        .mockResolvedValue(
+          overrides.client === undefined ? { id: 'c1', user: { id: 'u1' } } : overrides.client,
+        ),
       update: jest.fn().mockReturnValue('CLIENT_UPDATE'),
     },
     user: { update: jest.fn().mockReturnValue('USER_UPDATE') },
@@ -26,11 +19,7 @@ function setup(overrides: { blocking?: number; client?: unknown } = {}) {
   const audit = auditMock();
   const nrc = nrcMock();
 
-  const service = new ComplianceService(
-    asPrisma(prisma),
-    asNrc(nrc),
-    asAudit(audit),
-  );
+  const service = new ComplianceService(asPrisma(prisma), asNrc(nrc), asAudit(audit));
 
   return { service, prisma, audit, nrc };
 }
@@ -134,10 +123,22 @@ describe('ComplianceService.exportMyData', () => {
         disbursedAt: new Date('2026-03-01T00:00:00Z'),
         tenant: { name: 'Chilenje SACCO' },
         installments: [
-          { seq: 1, dueDate: new Date('2026-04-12T00:00:00Z'), amount: 16_000n, paidAmount: 12_000n, status: 'pending', paidAt: null },
+          {
+            seq: 1,
+            dueDate: new Date('2026-04-12T00:00:00Z'),
+            amount: 16_000n,
+            paidAmount: 12_000n,
+            status: 'pending',
+            paidAt: null,
+          },
         ],
         repayments: [
-          { amount: 12_000n, method: 'cash', reference: null, createdAt: new Date('2026-04-01T00:00:00Z') },
+          {
+            amount: 12_000n,
+            method: 'cash',
+            reference: null,
+            createdAt: new Date('2026-04-01T00:00:00Z'),
+          },
         ],
       },
     ],

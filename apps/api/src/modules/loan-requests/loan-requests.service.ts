@@ -23,11 +23,17 @@ import { Prisma } from '@prisma/client';
 import { createHash, randomUUID } from 'node:crypto';
 
 import type { TokenClaims } from '../../common/crypto/token.service';
+import {
+  missingRequirements,
+  resolveRequirements,
+} from '../../common/requirements/profile-requirements';
 import { ENV, type Env } from '../../config/env';
 import { PrismaService } from '../../infra/prisma.module';
 import { AuditService } from '../audit/audit.service';
+import { AuditTrailService } from '../audit-trail/audit-trail.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PaymentsService } from '../payments/payments.service';
+import { WalletService } from '../payments/wallet.service';
 import { PlatformService } from '../admin/platform.service';
 import { PolicyService } from '../policy/policy.service';
 import type {
@@ -47,6 +53,14 @@ type Claims = {
  * loan that is approved but undisbursed must not tell the borrower the loan is
  * "active" — from their side nothing has happened yet.
  */
+/**
+ * The only thing a borrower is ever told when their lender cannot fund a loan.
+ * Deliberately free of any hint about the lender's balance: a borrower must
+ * not be able to infer, or probe, another business's finances through this
+ * endpoint. The lender sees the real reason in their own console.
+ */
+const CANT_PROCESS_LOAN = 'This loan cannot be processed right now. Please try again later.';
+
 function disbursedErrorText(disbursed: boolean): string {
   return disbursed
     ? 'Your loan request was approved and the funds have been sent to your mobile-money number.'
@@ -61,9 +75,11 @@ export class LoanRequestsService {
     private readonly prisma: PrismaService,
     private readonly policy: PolicyService,
     private readonly audit: AuditService,
+    private readonly trail: AuditTrailService,
     private readonly notify: NotificationsService,
     private readonly platform: PlatformService,
     private readonly payments: PaymentsService,
+    private readonly wallet: WalletService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -80,8 +96,46 @@ export class LoanRequestsService {
       where: { id: dto.lenderId },
     });
     if (!tenant || tenant.status !== 'active') {
-      throw new ForbiddenException(
-        'This lender is not currently accepting requests',
+      throw new ForbiddenException('This lender is not currently accepting requests');
+    }
+
+    // ── Lender-defined profile requirements ──
+    // The application screen shows this same checklist, but the server is the
+    // authority: a borrower cannot reach an underwriting queue with a profile
+    // the lender said it needs complete.
+    const [applicant, requirementRows, answers] = await Promise.all([
+      this.prisma.client.findUnique({
+        where: { id: clientId },
+        select: {
+          email: true,
+          nrcHash: true,
+          dob: true,
+          address: true,
+          employmentStatus: true,
+          educationLevel: true,
+          incomeBand: true,
+          kinName: true,
+          kinPhone: true,
+          kin2Name: true,
+          kin2Phone: true,
+          nrcPhotoFileId: true,
+          nrcBackPhotoFileId: true,
+        },
+      }),
+      this.prisma.lenderRequirement.findMany({
+        where: { tenantId: dto.lenderId },
+      }),
+      this.prisma.clientRequirementValue.findMany({
+        where: { clientId, tenantId: dto.lenderId },
+      }),
+    ]);
+    if (!applicant) throw new NotFoundException('Client not found');
+    const values: Record<string, string> = {};
+    for (const a of answers) values[a.field] = a.value;
+    const missing = missingRequirements(resolveRequirements(requirementRows), applicant, values);
+    if (missing.length > 0) {
+      throw new BadRequestException(
+        `Before applying to ${tenant.name}, add: ` + `${missing.map((m) => m.label).join(', ')}.`,
       );
     }
 
@@ -103,31 +157,32 @@ export class LoanRequestsService {
 
     // ── Server-enforced credit policy (the app only displays it) ──
     // The ladder is per-lender; hard blocks (overdue/defaulted) are platform-wide.
-    // Refusal reads blockedReason — NOT tier — because a pending application
+    // Refusal reads blockedReason, NOT tier, because a pending application
     // resolves with the borrower's real tier AND blockedReason set (the banner
     // keeps showing capacity; only the submit is gated).
     const resolution = await this.policy.resolve(clientId, dto.lenderId);
     const amountMinor = kwachaToMinor(dto.amount);
 
     if (resolution.blockedReason) {
-      throw new ForbiddenException(
-        resolution.blockedReason,
-      );
+      throw new ForbiddenException(resolution.blockedReason);
     }
     if (amountMinor < kwachaToMinor(this.env.REQUEST_MIN_KWACHA)) {
-      throw new BadRequestException(
-        `Minimum request is K${this.env.REQUEST_MIN_KWACHA}`,
-      );
+      throw new BadRequestException(`Minimum request is K${this.env.REQUEST_MIN_KWACHA}`);
     }
     if (amountMinor > kwachaToMinor(resolution.limitKwacha)) {
-      throw new ForbiddenException(
-        `Amount above your limit of K${resolution.limitKwacha}`,
-      );
+      throw new ForbiddenException(`Amount above your limit of K${resolution.limitKwacha}`);
     }
     if (dto.termCount > resolution.maxTermMonths) {
       throw new ForbiddenException(
         `Maximum repayment term for your tier is ${resolution.maxTermMonths} months`,
       );
+    }
+
+    // A lender with no money cannot lend. Refused here, before the borrower
+    // ever sees a pending request that could not be honoured — and without
+    // saying why.
+    if (!(await this.payments.canFundLoan(dto.lenderId, amountMinor))) {
+      throw new ForbiddenException(CANT_PROCESS_LOAN);
     }
 
     const request = await this.prisma.loanRequest.create({
@@ -138,6 +193,26 @@ export class LoanRequestsService {
         termCount: dto.termCount,
         purpose: dto.purpose.trim(),
       },
+    });
+
+    // The application opens the loan's trail, so the timeline starts at the
+    // borrower's own request rather than at the lender's approval.
+    await this.trail.record({
+      tenantId: dto.lenderId,
+      streamType: 'loan_request',
+      streamId: request.id,
+      action: 'loan_request.submitted',
+      actorType: 'client',
+      actorId: clientId,
+      after: {
+        amountMinor,
+        termCount: dto.termCount,
+        purpose: request.purpose,
+        tier: resolution.tier,
+        policyVersion: resolution.policyVersion,
+      },
+      amountMinor,
+      currency: 'ZMW',
     });
 
     const owner = await this.prisma.user.findFirst({
@@ -161,6 +236,7 @@ export class LoanRequestsService {
     await this.audit.record({
       actorId: clientId,
       action: 'loan_request.create',
+      trail: false, // the trail entry is the stream's first fact
       description: `Client submitted a loan request for K${minorToKwacha(amountMinor)} over ${dto.termCount} months`,
       entity: 'LoanRequest',
       entityId: request.id,
@@ -199,11 +275,21 @@ export class LoanRequestsService {
     const rows = await this.prisma.loanRequest.findMany({
       where,
       include: {
-        client: { select: {
-          firstName: true, lastName: true, phone: true,
-          profileCompletedAt: true, employmentStatus: true, educationLevel: true,
-          incomeBand: true, kinName: true, kinPhone: true, kin2Name: true, kin2Phone: true,
-        } },
+        client: {
+          select: {
+            firstName: true,
+            lastName: true,
+            phone: true,
+            profileCompletedAt: true,
+            employmentStatus: true,
+            educationLevel: true,
+            incomeBand: true,
+            kinName: true,
+            kinPhone: true,
+            kin2Name: true,
+            kin2Phone: true,
+          },
+        },
         tenant: { select: { name: true } },
         loan: { select: { id: true } },
       },
@@ -220,10 +306,17 @@ export class LoanRequestsService {
       include: {
         client: {
           select: {
-            firstName: true, lastName: true, phone: true,
+            firstName: true,
+            lastName: true,
+            phone: true,
             profileCompletedAt: true,
-            employmentStatus: true, educationLevel: true,
-            incomeBand: true, kinName: true, kinPhone: true, kin2Name: true, kin2Phone: true,
+            employmentStatus: true,
+            educationLevel: true,
+            incomeBand: true,
+            kinName: true,
+            kinPhone: true,
+            kin2Name: true,
+            kin2Phone: true,
           },
         },
         tenant: { select: { name: true } },
@@ -244,11 +337,17 @@ export class LoanRequestsService {
     id: string;
     clientId: string;
     client: {
-      firstName: string; lastName: string; phone: string;
-      profileCompletedAt?: Date | null; employmentStatus?: string | null;
-      educationLevel?: string | null; incomeBand?: string | null;
-      kinName?: string | null; kinPhone?: string | null;
-      kin2Name?: string | null; kin2Phone?: string | null;
+      firstName: string;
+      lastName: string;
+      phone: string;
+      profileCompletedAt?: Date | null;
+      employmentStatus?: string | null;
+      educationLevel?: string | null;
+      incomeBand?: string | null;
+      kinName?: string | null;
+      kinPhone?: string | null;
+      kin2Name?: string | null;
+      kin2Phone?: string | null;
     };
     tenantId: string;
     tenant: { name: string };
@@ -297,9 +396,7 @@ export class LoanRequestsService {
    *  transaction that creates the loan; the unique index backs it up. */
   private async nextLoanRef(tx: {
     loan: {
-      count(args: {
-        where: { loanRef: { startsWith: string } };
-      }): Promise<number>;
+      count(args: { where: { loanRef: { startsWith: string } } }): Promise<number>;
     };
   }): Promise<string> {
     const year = new Date().getUTCFullYear();
@@ -310,12 +407,22 @@ export class LoanRequestsService {
     return `${prefix}${String(count + 1).padStart(5, '0')}`;
   }
 
-  async approve(
-    tenantId: string,
-    actorId: string,
-    requestId: string,
-    dto: ApproveRequestDto,
-  ) {
+  async approve(tenantId: string, actorId: string, requestId: string, dto: ApproveRequestDto) {
+    // Fast, honest refusal before any row is locked: approving a loan the
+    // lender cannot fund would leave the borrower waiting on a payout that can
+    // never be sent. Same neutral wording as the borrower path.
+    const pending = await this.prisma.loanRequest.findUnique({
+      where: { id: requestId },
+      select: { tenantId: true, amount: true },
+    });
+    if (
+      pending &&
+      pending.tenantId === tenantId &&
+      !(await this.payments.canFundLoan(tenantId, pending.amount))
+    ) {
+      throw new ForbiddenException(CANT_PROCESS_LOAN);
+    }
+
     // Serialize concurrent reviews on this request.
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "LoanRequest" WHERE id = ${requestId} FOR UPDATE`;
@@ -349,24 +456,24 @@ export class LoanRequestsService {
         product?.originationFeeBps ?? 0,
         (product?.feeTreatment as 'add' | 'deduct') ?? 'add',
       );
-      const frequency = ((dto.frequency ?? product?.frequency ??
-        'monthly') as Frequency) satisfies Frequency;
+      const frequency = (dto.frequency ??
+        product?.frequency ??
+        'monthly') as Frequency satisfies Frequency;
 
       // M5 repayment structure: the product's, else the platform default.
       // Products default to 'bullet' (one lump at maturity); existing
       // amortizing products stay 'installments' via their own column.
-      const structure = (product?.repaymentStructure ??
-        'bullet') as 'installments' | 'bullet';
+      const structure = (product?.repaymentStructure ?? 'bullet') as 'installments' | 'bullet';
 
       // The schedule is anchored to the day the money is released, so a
       // `termCount`-month loan matures exactly `termCount` calendar months
       // later. Anchor it to a fixed day-of-month instead and a 1-month term
-      // lands wherever that date happens to fall — up to a month early or late.
+      // lands wherever that date happens to fall, up to a month early or late.
       //
       // Approval and disbursement are separate events. The schedule is priced
       // from the approval date (that is when the borrower agreed to the terms)
       // and `disbursedAt` is stamped by the payments engine when the payout
-      // actually settles — see the disbursement block after this transaction.
+      // actually settles, see the disbursement block after this transaction.
       const approvedAt = new Date();
       const schedule = buildSchedule({
         principalMinor: r.amount,
@@ -394,9 +501,7 @@ export class LoanRequestsService {
         totalDueMinor: schedule.totalDueMinor,
         installments: schedule.installments,
       });
-      const termsHash = createHash('sha256')
-        .update(loanTermsCanonicalJson(terms))
-        .digest('hex');
+      const termsHash = createHash('sha256').update(loanTermsCanonicalJson(terms)).digest('hex');
 
       // Interest accounting: spread the flat interest over the original plan
       // so each repayment can book its exact interest component.
@@ -445,6 +550,48 @@ export class LoanRequestsService {
         },
       });
 
+      // Two streams, one transaction: the request's review history and the
+      // loan's own timeline both commit with the approval.
+      await this.trail.recordInTx(tx, {
+        tenantId,
+        streamType: 'loan_request',
+        streamId: requestId,
+        action: 'loan_request.approved',
+        actorId,
+        before: { status: 'pending' },
+        after: { status: 'approved', loanId: loan.id },
+        amountMinor: r.amount,
+        currency: 'ZMW',
+        refs: { loanId: loan.id, rateBps: dto.rateBps },
+        idempotencyKey: `approve:${requestId}`,
+      });
+
+      await this.trail.recordInTx(tx, {
+        tenantId,
+        streamType: 'loan',
+        streamId: loan.id,
+        action: 'loan.approved',
+        actorId,
+        after: {
+          status: 'active',
+          principalMinor: r.amount,
+          rateBps: dto.rateBps,
+          termCount: r.termCount,
+          frequency,
+          repaymentStructure: structure,
+          totalDueMinor: schedule.totalDueMinor,
+          disbursedAt: null,
+        },
+        amountMinor: r.amount,
+        currency: 'ZMW',
+        refs: {
+          loanRequestId: requestId,
+          termsHash,
+          productId: dto.productId ?? null,
+        },
+        idempotencyKey: `approve:${requestId}`,
+      });
+
       return { loanId: loan.id, clientId: r.clientId };
     });
 
@@ -457,7 +604,7 @@ export class LoanRequestsService {
     // Previously approval set `disbursedAt` directly. That reported money as
     // released when nothing had moved, and it made `POST /payments/disbursements`
     // unusable because that endpoint refuses a loan it already considers
-    // disbursed — so the whole payout + ledger path was dead code.
+    // disbursed, so the whole payout + ledger path was dead code.
     //
     // `disburse()` records a *failed* payout instead of throwing when a rail is
     // unavailable or the borrower has no mobile-money number, so a provider
@@ -487,9 +634,7 @@ export class LoanRequestsService {
     }
 
     if (disbursementError) {
-      this.logger.warn(
-        `loan ${result.loanId} approved but not disbursed: ${disbursementError}`,
-      );
+      this.logger.warn(`loan ${result.loanId} approved but not disbursed: ${disbursementError}`);
     }
 
     // Post-tx: notify + audit (never roll back the money event).
@@ -509,8 +654,9 @@ export class LoanRequestsService {
     await this.audit.record({
       actorId,
       action: 'loan_request.approve',
+      trail: false, // both streams are written inside the approval transaction
       description:
-        `Loan request approved — loan created at ${dto.rateBps / 100}% per month` +
+        `Loan request approved. Loan created at ${dto.rateBps / 100}% per month` +
         (disbursed ? ' and disbursed' : ' (disbursement pending)'),
       entity: 'LoanRequest',
       entityId: requestId,
@@ -528,12 +674,7 @@ export class LoanRequestsService {
 
   // ─────────────── lender: reject ───────────────
 
-  async reject(
-    tenantId: string,
-    actorId: string,
-    requestId: string,
-    dto: RejectRequestDto,
-  ) {
+  async reject(tenantId: string, actorId: string, requestId: string, dto: RejectRequestDto) {
     const r = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "LoanRequest" WHERE id = ${requestId} FOR UPDATE`;
       const row = await tx.loanRequest.findUnique({ where: { id: requestId } });
@@ -544,7 +685,7 @@ export class LoanRequestsService {
         throw new ConflictException('Request already reviewed');
       }
 
-      return tx.loanRequest.update({
+      const rejected = await tx.loanRequest.update({
         where: { id: requestId },
         data: {
           status: 'rejected',
@@ -553,6 +694,21 @@ export class LoanRequestsService {
           reviewedAt: new Date(),
         },
       });
+
+      await this.trail.recordInTx(tx, {
+        tenantId,
+        streamType: 'loan_request',
+        streamId: requestId,
+        action: 'loan_request.rejected',
+        actorId,
+        // The decline reason is the "why" an auditor asks for.
+        reason: dto.feedback.trim(),
+        before: { status: 'pending' },
+        after: { status: 'rejected' },
+        refs: { loanRequestId: requestId },
+      });
+
+      return rejected;
     });
 
     const clientUser = await this.prisma.user.findFirst({
@@ -571,6 +727,7 @@ export class LoanRequestsService {
     await this.audit.record({
       actorId,
       action: 'loan_request.reject',
+      trail: false, // written inside the rejection transaction
       description: `Loan request declined: "${dto.feedback.trim()}"`,
       entity: 'LoanRequest',
       entityId: requestId,

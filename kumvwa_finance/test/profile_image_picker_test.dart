@@ -30,6 +30,22 @@ class _FakeAuthRepository implements AuthRepository {
   Future<UserSession> redeemLenderAccessCode(String code) async =>
       throw UnimplementedError();
   @override
+  Future<String?> requestPasswordReset({String? phone, String? email}) async =>
+      throw UnimplementedError();
+  @override
+  Future<String> verifyPasswordResetCode({
+    required String phone,
+    required String code,
+  }) async => throw UnimplementedError();
+  @override
+  Future<void> resetPassword({
+    String? phone,
+    String? email,
+    String? code,
+    String? otpToken,
+    required String newPassword,
+  }) async => throw UnimplementedError();
+  @override
   Future<void> logout() async {}
   @override
   Future<UserSession?> refreshProfileImage() async => null;
@@ -55,9 +71,17 @@ Widget _host(String? url) => ProviderScope(
 
 /// The URL the widget is actually trying to load, or null if it has fallen
 /// back to initials.
+///
+/// The widget passes a `cacheWidth`, which Flutter represents as a
+/// [ResizeImage] wrapping the [NetworkImage] — the URL is the same one, it is
+/// just decoded to the size it is drawn at.
 String? _loadedUrl(WidgetTester tester) {
   final image = tester.widgetList<Image>(find.byType(Image)).firstOrNull;
   final provider = image?.image;
+  if (provider is ResizeImage) {
+    final inner = provider.imageProvider;
+    return inner is NetworkImage ? inner.url : null;
+  }
   return provider is NetworkImage ? provider.url : null;
 }
 

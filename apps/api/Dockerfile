@@ -37,4 +37,9 @@ EXPOSE 8080
 # Default: migrate + start API.
 # Override dockerCommand in render.yaml to run the worker instead:
 #   node apps/worker/dist/main.js
-CMD ["sh", "-c", "pnpm --filter api exec prisma migrate deploy && pnpm --filter api exec prisma db seed && node apps/api/dist/src/main.js"]
+#
+# `prisma db seed` is deliberately NOT part of the boot. It creates a platform
+# admin with a password that is published in this repository, so running it on
+# every deploy would re-create a known-credential superuser (and flip 2FA back
+# off) on a live database. Seed dev/CI by hand: pnpm --filter api prisma:seed
+CMD ["sh", "-c", "pnpm --filter api exec prisma migrate deploy && node apps/api/dist/src/main.js"]

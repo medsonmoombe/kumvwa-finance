@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:kumvwa_finance/core/theme/app_fonts.dart';
 import 'package:intl/intl.dart';
 
 import 'package:kumvwa_finance/core/domain/loan_status.dart';
+import 'package:kumvwa_finance/core/navigation/back.dart';
+import 'package:kumvwa_finance/core/network/api_client.dart';
 import 'package:kumvwa_finance/core/network/api_exception.dart';
 import 'package:kumvwa_finance/core/theme/app_colors.dart';
 import 'package:kumvwa_finance/core/theme/app_effects.dart';
@@ -49,7 +52,8 @@ class _DetailScaffold extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isActive = loan.status != LoanStatus.cleared;
-    final canExtend = isActive && loan.rolloverCount == 0 && loan.outstanding > 0;
+    final canExtend =
+        isActive && loan.rolloverCount == 0 && loan.outstanding > 0;
 
     return ListView(
       padding: EdgeInsets.zero,
@@ -58,8 +62,8 @@ class _DetailScaffold extends ConsumerWidget {
           small: true,
           child: DomeTitle(
             title: loan.lenderName,
-            subtitle: '${loan.loanRef ?? loan.id} · ${loan.termInstallments} months',
-            onBack: () => context.pop(),
+            subtitle: 'Balance, repayments and payment history',
+            onBack: () => popOrGoHome(context),
             trailing: _StatusChip(status: loan.status),
           ),
         ),
@@ -75,12 +79,16 @@ class _DetailScaffold extends ConsumerWidget {
             children: [
               _AmountBox(loan: loan),
               const SizedBox(height: 11),
-              if (isActive && loan.nextInstallment != null && loan.outstanding > 0)
+              if (isActive &&
+                  loan.nextInstallment != null &&
+                  loan.outstanding > 0)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 11),
                   child: AppButton(
-                    tone: AppButtonTone.green,
-                    label: 'Repay now · '
+                    // Navy, not green: repayment is money LEAVING. Green is
+                    // reserved for success and money received.
+                    label:
+                        'Repay now · '
                         '${Fmt.money(loan.nextInstallment!.remaining, decimals: 2)}'
                         ' due in ${loan.daysUntilDue ?? 0} days',
                     onPressed: () => showPaySheet(context, ref, loan),
@@ -115,6 +123,8 @@ class _DetailScaffold extends ConsumerWidget {
               ],
               const SizedBox(height: 11),
               _PaymentHistoryLink(loan: loan),
+              const SizedBox(height: 11),
+              _LoanDocuments(loan: loan),
             ],
           ),
         ),
@@ -161,14 +171,18 @@ class _ExtendButtonState extends ConsumerState<_ExtendButton> {
       ),
     );
     if (confirmed != true) return;
-    setState(() { _busy = true; _error = null; });
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       await ref.read(loansRepositoryProvider).rollover(widget.loan.id);
       ref.invalidate(loanByIdProvider(widget.loan.id));
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted)
+        setState(() => _error = 'Something went wrong. Please try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -185,10 +199,21 @@ class _ExtendButtonState extends ConsumerState<_ExtendButton> {
               ? const SizedBox(
                   width: 14,
                   height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.amber),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.amber,
+                  ),
                 )
-              : const Icon(Icons.update_rounded, size: 16, color: AppColors.amber),
-          label: Text(_busy ? 'Processing…' : 'Extend by 1 month · pay remaining interest'),
+              : const Icon(
+                  Icons.update_rounded,
+                  size: 16,
+                  color: AppColors.amber,
+                ),
+          label: Text(
+            _busy
+                ? 'Processing…'
+                : 'Extend by 1 month · pay remaining interest',
+          ),
           style: OutlinedButton.styleFrom(
             foregroundColor: AppColors.amberInk,
             side: const BorderSide(color: AppColors.amberLine),
@@ -200,7 +225,10 @@ class _ExtendButtonState extends ConsumerState<_ExtendButton> {
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text(_error!, style: AppText.fine.copyWith(color: AppColors.redInk)),
+            child: Text(
+              _error!,
+              style: AppText.fine.copyWith(color: AppColors.redInk),
+            ),
           ),
       ],
     );
@@ -226,7 +254,7 @@ class _AmountBox extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.blue50,
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.blueLine),
+        border: Border.all(color: AppColors.blue500.withValues(alpha: 0.35)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -244,16 +272,16 @@ class _AmountBox extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: AppColors.blue900.withValues(alpha: 0.7),
+                    color: AppColors.ink.withValues(alpha: 0.7),
                     fontFeatures: AppText.tabular,
                   ),
                 ),
                 TextSpan(
                   text: NumberFormat.decimalPattern().format(displayAmount),
-                  style: GoogleFonts.poppins(
+                  style: AppFonts.poppins(
                     fontSize: 28,
                     fontWeight: FontWeight.w800,
-                    color: AppColors.blue900,
+                    color: AppColors.ink,
                     fontFeatures: AppText.tabular,
                   ),
                 ),
@@ -265,16 +293,28 @@ class _AmountBox extends StatelessWidget {
             isCleared
                 ? 'Fully settled · thank you'
                 : 'of ${Fmt.money(loan.totalDue)} total · '
-                    '${loan.termInstallments} mo plan'
-                    '${loan.rolloverCount > 0 ? ' · extended ${loan.rolloverCount}×' : ''}'
-                    ' · ${loan.interestRatePct.toStringAsFixed(0)}%/mo',
+                      '${loan.termInstallments} mo plan'
+                      '${loan.rolloverCount > 0 ? ' · extended ${loan.rolloverCount}×' : ''}'
+                      ' · ${loan.interestRatePct.toStringAsFixed(0)}%/mo',
             style: AppText.rowSub.copyWith(color: AppColors.blue600),
           ),
+          if (loan.processingFee > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Processing fee ${Fmt.money(loan.processingFee, decimals: 2)} · '
+              'you received '
+              '${Fmt.money(loan.disbursedAmount ?? (loan.principal - loan.processingFee), decimals: 2)}',
+              style: AppText.caption.copyWith(color: AppColors.blue600),
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Repaid ${Fmt.money(loan.amountPaid)}', style: AppText.rowSub),
+              Text(
+                'Repaid ${Fmt.money(loan.amountPaid)}',
+                style: AppText.rowSub,
+              ),
               Text(
                 '${(loan.progress * 100).toStringAsFixed(0)}%',
                 style: const TextStyle(
@@ -292,7 +332,7 @@ class _AmountBox extends StatelessWidget {
               height: 6,
               child: Stack(
                 children: [
-                  Container(color: AppColors.blueLine),
+                  Container(color: AppColors.blue500.withValues(alpha: 0.35)),
                   FractionallySizedBox(
                     widthFactor: loan.progress.clamp(0.0, 1.0),
                     child: Container(
@@ -371,7 +411,10 @@ class _ScheduleRow extends StatelessWidget {
               Container(
                 width: 40,
                 height: 40,
-                decoration: BoxDecoration(color: tileBg, shape: BoxShape.circle),
+                decoration: BoxDecoration(
+                  color: tileBg,
+                  shape: BoxShape.circle,
+                ),
                 child: Icon(
                   isPaid ? Icons.check_rounded : Icons.schedule_rounded,
                   size: 16,
@@ -454,8 +497,15 @@ class _ExtensionsCard extends StatelessWidget {
           Container(
             width: 36,
             height: 36,
-            decoration: const BoxDecoration(color: AppColors.card, shape: BoxShape.circle),
-            child: const Icon(Icons.update_rounded, size: 16, color: AppColors.amberInk),
+            decoration: const BoxDecoration(
+              color: AppColors.card,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.update_rounded,
+              size: 16,
+              color: AppColors.amberInk,
+            ),
           ),
           const SizedBox(width: 11),
           Expanded(
@@ -537,7 +587,11 @@ class _PaymentHistoryLink extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            const Icon(Icons.receipt_long_outlined, size: 19, color: AppColors.blue600),
+            const Icon(
+              Icons.receipt_long_outlined,
+              size: 19,
+              color: AppColors.blue600,
+            ),
             const SizedBox(width: 11),
             Expanded(
               child: Column(
@@ -549,16 +603,123 @@ class _PaymentHistoryLink extends ConsumerWidget {
                     count == 0
                         ? 'No payments recorded yet'
                         : count == 1
-                            ? '1 payment · tap for receipts'
-                            : '$count payments · tap for receipts',
+                        ? '1 payment · tap for receipts'
+                        : '$count payments · tap for receipts',
                     style: AppText.fine,
                   ),
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right_rounded, size: 19, color: AppColors.muted),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 19,
+              color: AppColors.muted,
+            ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Documents (agreement and statement)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Downloads are opened in the system viewer rather than rendered in the app.
+///
+/// A PDF link needs a URL a browser can fetch without the app's bearer token,
+/// so the API hands back a short-lived signed link scoped to this loan and this
+/// user. Nothing is cached: each tap asks for a fresh link.
+class _LoanDocuments extends ConsumerStatefulWidget {
+  const _LoanDocuments({required this.loan});
+
+  final Loan loan;
+
+  @override
+  ConsumerState<_LoanDocuments> createState() => _LoanDocumentsState();
+}
+
+class _LoanDocumentsState extends ConsumerState<_LoanDocuments> {
+  String? _busy;
+
+  Future<void> _open(String document) async {
+    setState(() => _busy = document);
+    try {
+      final res = await ref
+          .read(apiClientProvider)
+          .getA('/documents/loans/${widget.loan.id}/$document/link');
+      final url = (res.data as Map<String, dynamic>)['url'] as String?;
+      if (url == null || url.isEmpty) {
+        throw StateError('No document link');
+      }
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not open that document. Check your connection and try again.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppInsets.page),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.description_outlined,
+                size: 19,
+                color: AppColors.blue600,
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Loan documents', style: AppText.cardTitle),
+                    const SizedBox(height: 1),
+                    const Text(
+                      'Agreement and account statement',
+                      style: AppText.fine,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              TextButton.icon(
+                onPressed: _busy == null ? () => _open('agreement') : null,
+                icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
+                label: Text(_busy == 'agreement' ? 'Opening…' : 'Agreement'),
+              ),
+              const SizedBox(width: 4),
+              TextButton.icon(
+                onPressed: _busy == null ? () => _open('statement') : null,
+                icon: const Icon(Icons.receipt_outlined, size: 17),
+                label: Text(_busy == 'statement' ? 'Opening…' : 'Statement'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -573,18 +734,30 @@ class _LoadingSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return const Column(
       children: [
-        const Skeleton(width: double.infinity, height: 110, radius: 0),
+        Skeleton(width: double.infinity, height: 110, radius: 0),
         Padding(
-          padding: const EdgeInsets.all(AppInsets.page),
+          padding: EdgeInsets.all(AppInsets.page),
           child: Column(
-            children: const [
-              Skeleton(width: double.infinity, height: 120, radius: AppRadii.card),
+            children: [
+              Skeleton(
+                width: double.infinity,
+                height: 120,
+                radius: AppRadii.card,
+              ),
               SizedBox(height: 11),
-              Skeleton(width: double.infinity, height: 50, radius: AppRadii.button),
+              Skeleton(
+                width: double.infinity,
+                height: 50,
+                radius: AppRadii.button,
+              ),
               SizedBox(height: 11),
-              Skeleton(width: double.infinity, height: 200, radius: AppRadii.card),
+              Skeleton(
+                width: double.infinity,
+                height: 200,
+                radius: AppRadii.card,
+              ),
             ],
           ),
         ),

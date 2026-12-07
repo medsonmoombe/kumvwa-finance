@@ -10,23 +10,29 @@ function prismaStub(initial: Record<string, unknown> = {}) {
     rows,
     prisma: asPrisma({
       platformConfig: {
-        findMany: jest.fn(async () => [...rows.values()].map((r) => ({ ...r }))),
-        upsert: jest.fn(async ({ where, create, update }: {
-          where: { key: string };
-          create: { key: string; value: unknown; updatedBy: string };
-          update: { value: unknown; updatedBy: string };
-        }) => {
-          const existing = rows.get(where.key);
-          const next = existing
-            ? { ...existing, value: update.value, updatedBy: update.updatedBy }
-            : { ...create };
-          rows.set(where.key, next);
-          return next;
-        }),
-        deleteMany: jest.fn(async ({ where }: { where: { key: string | { in: string[] } } }) => {
+        findMany: jest.fn(() => Promise.resolve([...rows.values()].map((r) => ({ ...r })))),
+        upsert: jest.fn(
+          ({
+            where,
+            create,
+            update,
+          }: {
+            where: { key: string };
+            create: { key: string; value: unknown; updatedBy: string };
+            update: { value: unknown; updatedBy: string };
+          }) => {
+            const existing = rows.get(where.key);
+            const next = existing
+              ? { ...existing, value: update.value, updatedBy: update.updatedBy }
+              : { ...create };
+            rows.set(where.key, next);
+            return Promise.resolve(next);
+          },
+        ),
+        deleteMany: jest.fn(({ where }: { where: { key: string | { in: string[] } } }) => {
           const keys = typeof where.key === 'string' ? [where.key] : where.key.in;
           for (const key of keys) rows.delete(key);
-          return { count: keys.length };
+          return Promise.resolve({ count: keys.length });
         }),
       },
     }),

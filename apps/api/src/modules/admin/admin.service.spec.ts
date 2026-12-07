@@ -5,6 +5,7 @@ import {
   asNrc,
   asPrisma,
   auditMock,
+  callArg,
   callData,
   filesMock,
   notifyMock,
@@ -28,15 +29,13 @@ const READY_TENANT = {
   users: [{ id: 'owner1' }],
 };
 
-function setup(
-  overrides: { tenant?: Record<string, unknown> | null } = {},
-) {
+function setup(overrides: { tenant?: Record<string, unknown> | null } = {}) {
   const readyTenant = { ...READY_TENANT };
   const prisma = {
     tenant: {
-      findUnique: jest.fn().mockResolvedValue(
-        overrides.tenant === undefined ? readyTenant : overrides.tenant,
-      ),
+      findUnique: jest
+        .fn()
+        .mockResolvedValue(overrides.tenant === undefined ? readyTenant : overrides.tenant),
       update: jest.fn().mockResolvedValue({
         id: 't1',
         name: 'Chilenje Community SACCO',
@@ -102,22 +101,17 @@ describe('AdminService.review', () => {
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'tenant.verification_reject' }),
     );
-    expect(prisma.tenantReviewEvent.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          action: 'rejected',
-          note: 'Certificate is unreadable',
-        }),
-      }),
-    );
+    const event = callData(prisma.tenantReviewEvent.create);
+    expect(event['action']).toBe('rejected');
+    expect(event['note']).toBe('Certificate is unreadable');
   });
 
   it('requires a reason when rejecting', async () => {
     const { service, prisma } = setup();
 
-    await expect(
-      service.review('admin1', 't1', { decision: 'reject' }),
-    ).rejects.toThrow(/reason is required/);
+    await expect(service.review('admin1', 't1', { decision: 'reject' })).rejects.toThrow(
+      /reason is required/,
+    );
     expect(prisma.tenant.update).not.toHaveBeenCalled();
   });
 
@@ -131,9 +125,9 @@ describe('AdminService.review', () => {
       },
     });
 
-    await expect(
-      service.review('admin1', 't1', { decision: 'approve' }),
-    ).rejects.toThrow(/already verified/);
+    await expect(service.review('admin1', 't1', { decision: 'approve' })).rejects.toThrow(
+      /already verified/,
+    );
   });
 
   it('allows approval without an optional BOZ certificate', async () => {
@@ -148,9 +142,9 @@ describe('AdminService.review', () => {
   it('404s on an unknown tenant', async () => {
     const { service } = setup({ tenant: null });
 
-    await expect(
-      service.review('admin1', 'nope', { decision: 'approve' }),
-    ).rejects.toThrow(/not found/i);
+    await expect(service.review('admin1', 'nope', { decision: 'approve' })).rejects.toThrow(
+      /not found/i,
+    );
   });
 
   it('allows approval when an optional certificate was never confirmed in storage', async () => {
@@ -174,9 +168,7 @@ describe('AdminService.review', () => {
       },
     });
 
-    await expect(
-      service.review('admin1', 't1', { decision: 'approve' }),
-    ).rejects.toThrow(
+    await expect(service.review('admin1', 't1', { decision: 'approve' })).rejects.toThrow(
       /Business type is missing; Contact person is missing; Business description is missing; Contact person NRC is missing; TPIN is missing/,
     );
     expect(prisma.tenant.update).not.toHaveBeenCalled();
@@ -187,9 +179,7 @@ describe('AdminService.listTenants', () => {
   it('rejects an unknown status filter', async () => {
     const { service } = setup();
 
-    await expect(service.listTenants('nonsense')).rejects.toThrow(
-      /status must be one of/,
-    );
+    await expect(service.listTenants('nonsense')).rejects.toThrow(/status must be one of/);
   });
 
   it('accepts a real TenantStatus', async () => {
@@ -261,7 +251,10 @@ describe('AdminService.ownerIdentity', () => {
 
 describe('AdminService.clientNrcPhotoUrl', () => {
   function withClient(
-    overrides: { client?: Record<string, unknown> | null; file?: Record<string, unknown> | null } = {},
+    overrides: {
+      client?: Record<string, unknown> | null;
+      file?: Record<string, unknown> | null;
+    } = {},
   ) {
     const ctx = setup();
     ctx.prisma.client = {
@@ -276,11 +269,13 @@ describe('AdminService.clientNrcPhotoUrl', () => {
       ),
     };
     ctx.prisma.file = {
-      findUnique: jest.fn().mockResolvedValue(
-        overrides.file === undefined
-          ? { id: 'f-front', storageKey: 'clients/nrc_photo/aa', mime: 'image/jpeg' }
-          : overrides.file,
-      ),
+      findUnique: jest
+        .fn()
+        .mockResolvedValue(
+          overrides.file === undefined
+            ? { id: 'f-front', storageKey: 'clients/nrc_photo/aa', mime: 'image/jpeg' }
+            : overrides.file,
+        ),
     };
     return ctx;
   }
@@ -288,47 +283,49 @@ describe('AdminService.clientNrcPhotoUrl', () => {
   it('presigns the front face and audits the PII read', async () => {
     const { service, files, audit } = withClient();
 
-    const res = await service.clientNrcPhotoUrl('c1', 'admin1', 'front');
+    await service.clientNrcPhotoUrl('c1', 'admin1', 'front');
 
     expect(files.presignGet).toHaveBeenCalledWith('clients/nrc_photo/aa', 'image/jpeg');
-    expect(audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'pii.read',
-        entityId: 'c1',
-        diff: expect.objectContaining({ side: 'front', context: 'admin.nrc_viewer' }),
-      }),
-    );
+    const read = callArg<{
+      action: string;
+      entityId: string;
+      diff: Record<string, unknown>;
+    }>(audit.record);
+    expect(read?.action).toBe('pii.read');
+    expect(read?.entityId).toBe('c1');
+    expect(read?.diff?.['side']).toBe('front');
+    expect(read?.diff?.['context']).toBe('admin.nrc_viewer');
   });
 
   it('presigns the back face when asked for it', async () => {
     const { service, files, prisma } = withClient();
-    (prisma.file.findUnique as jest.Mock).mockResolvedValue({
+    prisma.file.findUnique.mockResolvedValue({
       id: 'f-back',
       storageKey: 'clients/nrc_photo/bb',
       mime: 'image/png',
     });
 
-    const res = await service.clientNrcPhotoUrl('c1', 'admin1', 'back');
+    await service.clientNrcPhotoUrl('c1', 'admin1', 'back');
 
     expect(files.presignGet).toHaveBeenCalledWith('clients/nrc_photo/bb', 'image/png');
   });
 
-  it('404s per face — a missing back photo is not a missing client', async () => {
+  it('404s per face. A missing back photo is not a missing client', async () => {
     const { service, files } = withClient({
       client: { id: 'c1', nrcPhotoFileId: 'f-front', nrcBackPhotoFileId: null },
     });
 
-    await expect(
-      service.clientNrcPhotoUrl('c1', 'admin1', 'back'),
-    ).rejects.toThrow(/No NRC back photo on file/);
+    await expect(service.clientNrcPhotoUrl('c1', 'admin1', 'back')).rejects.toThrow(
+      /No NRC back photo on file/,
+    );
     expect(files.presignGet).not.toHaveBeenCalled();
   });
 
   it('404s on an unknown client', async () => {
     const { service } = withClient({ client: null });
 
-    await expect(
-      service.clientNrcPhotoUrl('nope', 'admin1', 'front'),
-    ).rejects.toThrow(/Client not found/);
+    await expect(service.clientNrcPhotoUrl('nope', 'admin1', 'front')).rejects.toThrow(
+      /Client not found/,
+    );
   });
 });

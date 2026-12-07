@@ -1,27 +1,29 @@
 import { useState } from 'react';
-import { FiArrowRight } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
 
-import { AuthLayout, AuthStepper, OtpInput } from '../../components/kit';
+import {
+  AuthButton,
+  AuthField,
+  AuthLayout,
+  AuthLink,
+  AuthStepper,
+  OtpInput,
+  authInput,
+  authSub,
+  authTitle,
+} from '../../components/kit';
 import { ErrorBox } from '../../components/ui';
 import { api, apiError } from '../../lib/api';
 
-const inp =
-  'w-full h-8 rounded-[3px] border border-[#D9DDE3] px-2.5 text-[12.5px] text-ink outline-none transition-[border-color,box-shadow] placeholder:text-[#A6ADC0] focus:border-[#1A4FBF] focus:shadow-[0_0_0_2px_rgba(26,79,191,0.12)]';
-const lbl = 'mb-1 block text-[10.5px] font-semibold text-[#555]';
-const btn =
-  'flex w-full items-center justify-center gap-1.5 h-9 rounded-[3px] bg-[#1A4FBF] text-[11.5px] font-extrabold uppercase tracking-wide text-white transition-colors hover:bg-[#12378F] disabled:opacity-40';
-
 const BANNER = {
-  heading: (
+  title: (
     <>
-      Locked out?<br />
-      <em className="not-italic text-[#7FE8AC]">Three steps back in.</em>
+      Get back into
+      <br />
+      <span className="text-gold-200">your console.</span>
     </>
   ),
-  sub: "Resetting signs out every device on the account — that's deliberate. If the reset wasn't requested by you, contact support immediately.",
-  footerLabel: "If this wasn't you",
-  footerBody: 'New sign-ins are emailed. Unknown device? Revoke it in Settings.',
+  sub: 'We email a one-time code. Resetting the password signs out every other device on the account.',
 };
 
 export function ForgotPasswordPage() {
@@ -34,95 +36,148 @@ export function ForgotPasswordPage() {
   const [error, setError] = useState('');
   const [devCode, setDevCode] = useState('');
 
-  const FOOTERS = [
-    'Reset revokes all active sessions',
-    'Failed attempts are logged',
-    'New password takes effect immediately',
-  ];
-
   async function request() {
-    setBusy(true); setError('');
+    setBusy(true);
+    setError('');
     try {
-      const res = await api.post<{ sent: boolean; devCode?: string }>(
-        '/auth/password/forgot', { email },
-      );
+      const res = await api.post<{ sent: boolean; devCode?: string }>('/auth/password/forgot', {
+        email,
+      });
       setDevCode(res.data.devCode ?? '');
       setStep(1);
-    } catch (e) { setError(apiError(e)); }
-    finally { setBusy(false); }
+    } catch (e) {
+      setError(apiError(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function confirm() {
-    setBusy(true); setError('');
+    setBusy(true);
+    setError('');
     try {
       await api.post('/auth/password/reset', { email, code: otp, newPassword: newPw });
       setStep(2);
-    } catch (e) { setError(apiError(e)); }
-    finally { setBusy(false); }
+    } catch (e) {
+      setError(apiError(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
-    <AuthLayout banner={BANNER} footer={FOOTERS[step]}>
-      {error && <div className="mt-5 mb-0"><ErrorBox message={error} /></div>}
-
+    <AuthLayout banner={BANNER}>
       {step === 0 && (
         <>
-          <h2 className="mt-5 font-display text-[20px] font-bold tracking-tight text-ink">Reset password</h2>
-          <p className="mb-4 mt-1 text-[12px] text-[#888]">Enter your email to receive a reset code</p>
-          <AuthStepper steps={['Request', 'Code', 'New password']} current={0} />
-          <div className="mb-4">
-            <label className={lbl}>Email address <em className="not-italic text-[#C62828]">*</em></label>
-            <input className={inp} type="email" value={email}
-              onChange={(e) => setEmail(e.target.value)} placeholder="you@yourbusiness.zm" />
+          <h1 className={authTitle}>Reset your password</h1>
+          <p className={authSub}>We will email you a six-digit code.</p>
+
+          {error && (
+            <div className="mt-5">
+              <ErrorBox message={error} />
+            </div>
+          )}
+
+          <div className="mt-5">
+            <AuthStepper steps={['Request', 'Code', 'New password']} current={0} />
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!busy && email.trim()) void request();
+              }}
+            >
+              <AuthField id="reset-email" label="Work email">
+                <input
+                  id="reset-email"
+                  className={authInput}
+                  type="email"
+                  value={email}
+                  autoComplete="username"
+                  autoFocus
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@yourbusiness.zm"
+                />
+              </AuthField>
+              <AuthButton
+                label="Send reset code"
+                busy={busy}
+                busyLabel="Sending…"
+                disabled={!email.trim()}
+              />
+            </form>
+            <p className="mt-4 text-center">
+              <AuthLink onClick={() => nav('/login')}>Back to sign in</AuthLink>
+            </p>
           </div>
-          <button className={btn} disabled={busy || !email.trim()} onClick={request}>
-            Send Reset Code <FiArrowRight size={13} />
-          </button>
         </>
       )}
 
       {step === 1 && (
         <>
-          <h2 className="mt-5 font-display text-[20px] font-bold tracking-tight text-ink">Verify it's you</h2>
-          <p className="mb-4 mt-1 text-[12px] text-[#888]">
-            Code sent to <b className="text-ink">{email}</b>
+          <h1 className={authTitle}>Check your inbox</h1>
+          <p className={authSub}>
+            Code sent to <span className="font-semibold text-ink">{email}</span>
           </p>
-          <AuthStepper steps={['Request', 'Code', 'New password']} current={1} />
-          <OtpInput value={otp} onChange={setOtp} error={!!error} />
-          <div className="mb-3">
-            <label className={lbl}>New password <em className="not-italic text-[#C62828]">*</em></label>
-            <input className={inp} type="password" value={newPw}
-              onChange={(e) => setNewPw(e.target.value)} placeholder="Min 8 characters" />
-          </div>
-          <div className="mb-4 flex justify-end">
-            <b className="cursor-pointer text-[10.5px] text-[#1A4FBF]" onClick={() => setStep(0)}>Go back</b>
-          </div>
-          <button className={btn} disabled={busy || otp.length < 6 || newPw.length < 8} onClick={confirm}>
-            Verify <FiArrowRight size={13} />
-          </button>
-          {devCode && (
-            <div className="mt-3 rounded-[3px] border border-dashed border-[#B9C6E8] bg-[#EDF3FE] px-3 py-2 text-[10.5px] text-[#1A4FBF]">
-              Dev environment — your code is <b>{devCode}</b>
+
+          {error && (
+            <div className="mt-5">
+              <ErrorBox message={error} />
             </div>
           )}
+
+          <div className="mt-5">
+            <AuthStepper steps={['Request', 'Code', 'New password']} current={1} />
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!busy && otp.length === 6 && newPw.length >= 8) void confirm();
+              }}
+            >
+              <OtpInput value={otp} onChange={setOtp} error={!!error} />
+
+              <AuthField id="reset-password" label="New password" hint="At least 8 characters.">
+                <input
+                  id="reset-password"
+                  className={authInput}
+                  type="password"
+                  value={newPw}
+                  autoComplete="new-password"
+                  onChange={(e) => setNewPw(e.target.value)}
+                  placeholder="Your new password"
+                />
+              </AuthField>
+
+              <AuthButton
+                label="Set new password"
+                busy={busy}
+                busyLabel="Saving…"
+                disabled={otp.length < 6 || newPw.length < 8}
+              />
+            </form>
+            <p className="mt-4 text-center">
+              <AuthLink onClick={() => setStep(0)}>Use a different email</AuthLink>
+            </p>
+            {devCode && (
+              <div className="mt-4 rounded-input border border-dashed border-brand-100 bg-brand-50 px-3 py-2 text-[11px] text-brand-600">
+                Development only: your code is <b>{devCode}</b>
+              </div>
+            )}
+          </div>
         </>
       )}
 
       {step === 2 && (
         <>
-          <h2 className="mt-5 font-display text-[20px] font-bold tracking-tight text-ink">Password updated</h2>
-          <p className="mb-6 mt-1 text-[12px] text-[#888]">All other sessions have been signed out.</p>
-          <AuthStepper steps={['Request', 'Code', 'New password']} current={3} />
-          <button className={btn} onClick={() => nav('/login')}>
-            Back to Sign In <FiArrowRight size={13} />
-          </button>
+          <div className="mb-6 flex h-11 w-11 items-center justify-center rounded-[12px] bg-accent-50 text-[18px] text-accent-700">
+            ✓
+          </div>
+          <h1 className={authTitle}>Password updated</h1>
+          <p className={authSub}>Every other session on this account has been signed out.</p>
+          <div className="mt-5">
+            <AuthStepper steps={['Request', 'Code', 'New password']} current={3} />
+            <AuthButton type="button" label="Back to sign in" onClick={() => nav('/login')} />
+          </div>
         </>
-      )}
-
-      {step < 2 && (
-        <p className="mt-4 text-center text-[11.5px] text-[#888]">
-          <b className="cursor-pointer text-[#1A4FBF]" onClick={() => nav('/login')}>← Back to sign in</b>
-        </p>
       )}
     </AuthLayout>
   );
